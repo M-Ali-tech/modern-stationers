@@ -1,8 +1,8 @@
 import Dexie, { type Table } from 'dexie';
 
 // ---------- Types ----------
-export type Role = 'Admin' | 'Manager' | 'Salesman' | 'Cashier' | 'Storekeeper' | 'Purchaser' | 'Delivery';
-export const ROLES: Role[] = ['Admin', 'Manager', 'Salesman', 'Cashier', 'Storekeeper', 'Purchaser', 'Delivery'];
+export type Role = 'Admin' | 'Manager' | 'Salesman' | 'Cashier' | 'Counter' | 'Storekeeper' | 'Purchaser' | 'Delivery';
+export const ROLES: Role[] = ['Admin', 'Manager', 'Salesman', 'Cashier', 'Counter', 'Storekeeper', 'Purchaser', 'Delivery'];
 
 export interface Base { id: string; updatedAt: number; deleted?: number }
 
@@ -13,9 +13,12 @@ export interface Unit { name: string; factor: number; retail: number; wholesale:
 export interface Item extends Base {
   code: string; name: string; barcode: string; category: string; units: Unit[];
   cost: number; reorder: number; shelf: string; active: boolean; quick?: boolean;
+  /** true = retail counter sells this from the Retail Counter location; false/empty = from the wholesale (default) location */
+  counter?: boolean;
 }
-export type MoveKind = 'open' | 'sale' | 'cancel' | 'adjust' | 'purchase' | 'preturn' | 'sreturn' | 'transfer' | 'count' | 'wo';
-export interface Move extends Base { itemId: string; locId: string; qty: number; kind: MoveKind; ref: string; date: number }
+export type MoveKind = 'open' | 'sale' | 'cancel' | 'adjust' | 'purchase' | 'preturn' | 'sreturn' | 'transfer' | 'count' | 'wo' | 'convert';
+/** qty is always in the smallest unit. unit = the unit the stock is physically kept in (packed carton, packet, loose piece); empty = not known */
+export interface Move extends Base { itemId: string; locId: string; qty: number; kind: MoveKind; ref: string; date: number; unit?: string }
 export type CustType = 'cash' | 'credit' | 'advance' | 'monthly';
 export type Pricing = 'retail' | 'wholesale';
 export interface Customer extends Base {
@@ -23,7 +26,7 @@ export interface Customer extends Base {
   type: CustType; pricing: Pricing; limit: number; opening: number; terms: string; notes: string; active: boolean;
 }
 export interface PayLine { accId: string; amount: number; ref: string; chequeDate: string; cleared: boolean; bounced?: boolean }
-export interface SaleLine { itemId: string; name: string; unit: string; factor: number; qty: number; rate: number; disc: number; discType: 'Rs' | '%' }
+export interface SaleLine { itemId: string; name: string; unit: string; factor: number; qty: number; rate: number; disc: number; discType: 'Rs' | '%'; locId?: string }
 export type SaleStatus = 'draft' | 'done' | 'cancelled' | 'quote';
 export interface Sale extends Base {
   no: string; date: number; customerId: string | null; walkinName: string; walkinPhone: string;
@@ -36,8 +39,10 @@ export interface Receipt extends Base { no: string; date: number; customerId: st
 export interface Settings extends Base {
   company: string; address: string; phone: string; footer: string; accent: string;
   negativeStock: 'block' | 'warn' | 'allow'; poLimit: number; costMethod?: 'average' | 'last';
+  counterLocId?: string; counterAccId?: string; counterCredit?: number;
 }
-export interface Vendor extends Base { code: string; name: string; contact: string; phone: string; city: string; address: string; opening: number; terms: string; notes: string; active: boolean }
+export type VendType = 'cash' | 'credit' | 'advance';
+export interface Vendor extends Base { code: string; name: string; contact: string; phone: string; city: string; address: string; opening: number; terms: string; notes: string; active: boolean; type?: VendType; limit?: number }
 export interface PLine { itemId: string; name: string; unit: string; factor: number; qty: number; rate: number; recv: number }
 export type PStatus = 'waiting' | 'ordered' | 'partial' | 'received' | 'cancelled';
 export interface Purchase extends Base {
@@ -55,11 +60,13 @@ export interface CLine { itemId: string; name: string; system: number; counted: 
 export interface StockCount extends Base { no: string; date: number; locId: string; category: string; lines: CLine[]; status: 'open' | 'posted'; note: string; by: string }
 export interface WorkOrder extends Base { no: string; date: number; outItemId: string; outName: string; outQty: number; comps: { itemId: string; name: string; qty: number }[]; locId: string; note: string; by: string }
 export interface CashTx extends Base { no: string; date: number; kind: 'expense' | 'transfer' | 'in'; accId: string; toAccId: string; amount: number; category: string; note: string; by: string }
+/** Retail counter day: opened with cash in the galla, closed with a count */
+export interface Shift extends Base { no: string; date: number; accId: string; opening: number; by: string; status: 'open' | 'closed'; closeAt?: number; closedBy?: string; expected?: number; counted?: number; diff?: number; note?: string }
 export interface Log extends Base { date: number; user: string; action: string; ref: string; refKind: string; text: string }
 export interface Outbox { seq?: number; tbl: string; id: string }
 export interface Meta { key: string; value: unknown }
 
-export const SYNC_TABLES = ['users', 'accounts', 'locations', 'items', 'moves', 'customers', 'sales', 'receipts', 'settings', 'vendors', 'purchases', 'vpayments', 'preturns', 'sreturns', 'transfers', 'counts', 'workorders', 'cashtx', 'logs'] as const;
+export const SYNC_TABLES = ['users', 'accounts', 'locations', 'items', 'moves', 'customers', 'sales', 'receipts', 'settings', 'vendors', 'purchases', 'vpayments', 'preturns', 'sreturns', 'transfers', 'counts', 'workorders', 'cashtx', 'logs', 'shifts'] as const;
 export type SyncTable = typeof SYNC_TABLES[number];
 
 class ShopDB extends Dexie {
@@ -82,6 +89,7 @@ class ShopDB extends Dexie {
   workorders!: Table<WorkOrder, string>;
   cashtx!: Table<CashTx, string>;
   logs!: Table<Log, string>;
+  shifts!: Table<Shift, string>;
   outbox!: Table<Outbox, number>;
   meta!: Table<Meta, string>;
   constructor() {
@@ -111,6 +119,7 @@ class ShopDB extends Dexie {
       cashtx: 'id, no, date',
       logs: 'id, date',
     });
+    this.version(3).stores({ shifts: 'id, no, date, status' });
   }
 }
 export const db = new ShopDB();

@@ -17,8 +17,11 @@ export async function ensureBasics() {
     const locs: Location[] = [{ id: uid(), updatedAt: 0, name: 'Main Shop', isDefault: true }, { id: uid(), updatedAt: 0, name: 'Godown 1' }];
     await putMany('locations', locs);
   }
+  // Retail counter: its own stock place and its own galla (fixed ids so every device makes the same ones)
+  if (!(await db.locations.get('loc-counter'))) await put('locations', { id: 'loc-counter', updatedAt: 0, name: 'Retail Counter' } as Location);
+  if (!(await db.accounts.get('acc-counter'))) await put('accounts', { id: 'acc-counter', updatedAt: 0, name: 'Counter Galla', kind: 'cash', active: true } as Account);
   if ((await db.settings.count()) === 0) {
-    const s: Settings = { id: 'main', updatedAt: 0, company: 'Modern Stationers and Paper Products', address: 'Lahore', phone: '', footer: 'Thank you for your business.', accent: '#1E4FA8', negativeStock: 'warn', poLimit: 100000 };
+    const s: Settings = { id: 'main', updatedAt: 0, company: 'Modern Stationers and Paper Products', address: 'Lahore', phone: '', footer: 'Thank you for your business.', accent: '#1E4FA8', negativeStock: 'warn', poLimit: 100000, counterLocId: 'loc-counter', counterAccId: 'acc-counter', counterCredit: 5000 };
     await put('settings', s);
   }
 }
@@ -44,9 +47,14 @@ export async function loadDemoData() {
     mk('ITM-0151', 'Chart Paper (mixed colours)', 'Paper', [['Sheet', 1, 25, 22], ['Packet', 50, 1100, 1000]], 16),
     mk('ITM-0530', 'Scale 12 inch', 'Geometry', [['Piece', 1, 30, 27], ['Dozen', 12, 330, 300]], 20, true),
   ];
+  // pens, pencils, sharpeners, markers: the retail counter keeps its own stock of these
+  for (const it of items) if (['Pens', 'Pencils', 'Markers'].includes(it.category)) it.counter = true;
   await putMany('items', items);
   const moves: Move[] = items.map((it, i) => ({ id: uid(), updatedAt: 0, itemId: it.id, locId: loc.id, qty: [340, 85, 10374, 4200, 360, 2400, 800, 120, 600, 240, 900, 300][i], kind: 'open', ref: 'Opening stock', date: Date.now() }));
   await putMany('moves', moves);
+  // a small stock on the retail counter for its own items
+  await putMany('moves', items.filter((it) => it.counter).map((it) => ({ id: uid(), updatedAt: 0, itemId: it.id, locId: 'loc-counter', qty: it.units.length > 1 ? [...it.units].sort((a, b) => a.factor - b.factor)[1].factor * 3 + 4 : 30, kind: 'open' as const, ref: 'Opening stock', date: Date.now() })));
+  if (!(await db.users.where('username').equals('counter').first())) await put('users', { id: uid(), updatedAt: 0, username: 'counter', name: 'Counter', roles: ['Counter'], pass: hashPass('counter', 'counter123'), active: true } as User);
   const c = (code: string, name: string, shop: string, phone: string, area: string, type: Customer['type'], pricing: Customer['pricing'], limit: number, opening: number): Customer => ({
     id: uid(), updatedAt: 0, code, name, shop, phone, city: 'Lahore', area, type, pricing, limit, opening, terms: type === 'credit' ? '30 days' : '', notes: '', active: true,
   });

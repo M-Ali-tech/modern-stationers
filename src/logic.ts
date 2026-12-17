@@ -47,12 +47,13 @@ export const hashPass = (username: string, pass: string) => sha256('ms:' + usern
 
 // ---------- Permissions ----------
 export type Perm = 'seeCost' | 'cancelSale' | 'overLimit' | 'belowMin' | 'manageItems' | 'manageCustomers' | 'settings' | 'users' | 'receive' | 'clearCheque' | 'sell'
-  | 'purchase' | 'approvePO' | 'payVendor' | 'stock' | 'returns' | 'cash' | 'reports' | 'logs';
+  | 'purchase' | 'approvePO' | 'payVendor' | 'stock' | 'returns' | 'cash' | 'reports' | 'logs' | 'counter';
 const PERMS: Record<Role, Perm[]> = {
-  Admin: ['seeCost', 'cancelSale', 'overLimit', 'belowMin', 'manageItems', 'manageCustomers', 'settings', 'users', 'receive', 'clearCheque', 'sell', 'purchase', 'approvePO', 'payVendor', 'stock', 'returns', 'cash', 'reports', 'logs'],
-  Manager: ['cancelSale', 'overLimit', 'belowMin', 'manageItems', 'manageCustomers', 'receive', 'clearCheque', 'sell', 'purchase', 'payVendor', 'stock', 'returns', 'cash', 'reports'],
+  Admin: ['seeCost', 'cancelSale', 'overLimit', 'belowMin', 'manageItems', 'manageCustomers', 'settings', 'users', 'receive', 'clearCheque', 'sell', 'purchase', 'approvePO', 'payVendor', 'stock', 'returns', 'cash', 'reports', 'logs', 'counter'],
+  Manager: ['cancelSale', 'overLimit', 'belowMin', 'manageItems', 'manageCustomers', 'receive', 'clearCheque', 'sell', 'purchase', 'payVendor', 'stock', 'returns', 'cash', 'reports', 'counter'],
   Salesman: ['sell', 'manageCustomers'],
-  Cashier: ['sell', 'receive', 'clearCheque', 'returns', 'cash'],
+  Cashier: ['sell', 'receive', 'clearCheque', 'returns', 'cash', 'counter'],
+  Counter: ['counter', 'returns'],
   Storekeeper: ['manageItems', 'stock'],
   Purchaser: ['manageItems', 'purchase'],
   Delivery: [],
@@ -126,6 +127,31 @@ export function stockMap(moves: Move[]): Map<string, number> {
   for (const mv of moves) if (!mv.deleted) m.set(mv.itemId, (m.get(mv.itemId) || 0) + mv.qty);
   return m;
 }
+/** Only the Counter role (no other work): the app opens straight into Quick Sale */
+export const counterOnly = (u: User | null) => !!u && u.roles.length > 0 && u.roles.every((r) => r === 'Counter');
+
+/** Stock of one item split by the unit it is kept in (cartons still packed, packets, loose pieces).
+ *  Tagged moves go to their unit. Untagged stock (opening, counts, adjustments) is treated as packed in the biggest units first. */
+export function levelBuckets(it: Item, moves: Move[], locId?: string): Map<string, number> {
+  const us = [...it.units].sort((a, b) => b.factor - a.factor);
+  const b = new Map<string, number>(us.map((u) => [u.name, 0]));
+  let loose = 0;
+  for (const m of moves) {
+    if (m.deleted || m.itemId !== it.id || (locId && m.locId !== locId)) continue;
+    if (m.unit && b.has(m.unit)) b.set(m.unit, b.get(m.unit)! + m.qty); else loose += m.qty;
+  }
+  for (const u of us) { if (loose <= 0) break; const n = Math.floor(loose / u.factor + 1e-9); if (n > 0) { b.set(u.name, b.get(u.name)! + n * u.factor); loose -= n * u.factor; } }
+  if (us.length && Math.abs(loose) > 1e-9) { const s = us[us.length - 1].name; b.set(s, b.get(s)! + loose); }
+  return b;
+}
+/** "2 Carton · 5 Packet · 3 Piece" from the buckets */
+export function levelText(it: Item, b: Map<string, number>): string {
+  const us = [...it.units].sort((a, x) => x.factor - a.factor);
+  const parts = us.map((u) => ({ u, n: +((b.get(u.name) || 0) / u.factor).toFixed(2) })).filter((x) => x.n !== 0).map((x) => fmt0(x.n) + ' ' + x.u.name);
+  return parts.join(' · ') || '0 ' + (us[us.length - 1]?.name || '');
+}
+const fmt0 = (n: number) => (Number.isInteger(n) ? fmt(n) : String(n));
+
 export function stockByLoc(moves: Move[], itemId: string): Map<string, number> {
   const m = new Map<string, number>();
   for (const mv of moves) if (!mv.deleted && mv.itemId === itemId) m.set(mv.locId, (m.get(mv.locId) || 0) + mv.qty);
@@ -148,8 +174,8 @@ export const priceFor = (it: Item, unitName: string, pricing: 'retail' | 'wholes
 
 // ---------- Document numbers ----------
 export const deviceCode = () => (local.get('device', 'A') || 'A').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) || 'A';
-const NO_TABLE: Record<string, string> = { INV: 'sales', DRF: 'sales', QT: 'sales', RCP: 'receipts', PO: 'purchases', PB: 'purchases', VP: 'vpayments', PR: 'preturns', SR: 'sreturns', TR: 'transfers', SC: 'counts', WO: 'workorders', CB: 'cashtx' };
-export type NoPrefix = 'INV' | 'DRF' | 'QT' | 'RCP' | 'PO' | 'PB' | 'VP' | 'PR' | 'SR' | 'TR' | 'SC' | 'WO' | 'CB' | 'CUS' | 'ITM' | 'VEN';
+const NO_TABLE: Record<string, string> = { RT: 'sales', DC: 'shifts', INV: 'sales', DRF: 'sales', QT: 'sales', RCP: 'receipts', PO: 'purchases', PB: 'purchases', VP: 'vpayments', PR: 'preturns', SR: 'sreturns', TR: 'transfers', SC: 'counts', WO: 'workorders', CB: 'cashtx' };
+export type NoPrefix = 'RT' | 'DC' | 'INV' | 'DRF' | 'QT' | 'RCP' | 'PO' | 'PB' | 'VP' | 'PR' | 'SR' | 'TR' | 'SC' | 'WO' | 'CB' | 'CUS' | 'ITM' | 'VEN';
 export async function nextNo(prefix: NoPrefix): Promise<string> {
   const dev = deviceCode();
   if (prefix === 'CUS' || prefix === 'ITM' || prefix === 'VEN') {
@@ -248,7 +274,7 @@ export async function log(user: User | string, action: string, text: string, ref
 }
 
 export async function loadAll() {
-  const T = ['items', 'customers', 'sales', 'receipts', 'moves', 'accounts', 'locations', 'vendors', 'purchases', 'vpayments', 'preturns', 'sreturns', 'transfers', 'counts', 'workorders', 'cashtx'] as const;
+  const T = ['items', 'customers', 'sales', 'receipts', 'moves', 'accounts', 'locations', 'vendors', 'purchases', 'vpayments', 'preturns', 'sreturns', 'transfers', 'counts', 'workorders', 'cashtx', 'shifts'] as const;
   const got = await Promise.all(T.map((t) => (db as unknown as Record<string, { toArray: () => Promise<unknown[]> }>)[t].toArray()));
   const g = <X>(i: number) => alive(got[i] as (X & { deleted?: number; id: string; updatedAt: number })[]) as X[];
   const K = { cash: 0, bank: 1, wallet: 2 } as const;
@@ -260,6 +286,6 @@ export async function loadAll() {
     locations: g<import('./db').Location>(6).sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault) || a.name.localeCompare(b.name)),
     vendors: g<Vendor>(7).sort((a, b) => a.name.localeCompare(b.name)), purchases: byDate(g<Purchase>(8)), vpayments: byDate(g<VPayment>(9)),
     preturns: byDate(g<PReturn>(10)), sreturns: byDate(g<SReturn>(11)), transfers: byDate(g<import('./db').Transfer>(12)), counts: byDate(g<import('./db').StockCount>(13)),
-    workorders: byDate(g<import('./db').WorkOrder>(14)), cashtx: byDate(g<CashTx>(15)),
+    workorders: byDate(g<import('./db').WorkOrder>(14)), cashtx: byDate(g<CashTx>(15)), shifts: byDate(g<import('./db').Shift>(16)),
   };
 }

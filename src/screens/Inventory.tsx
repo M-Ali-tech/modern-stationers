@@ -43,8 +43,8 @@ export function NewTransfer(_: { p: Record<string, string> }) {
     const t: Transfer = { id: uid(), updatedAt: 0, no: await nextNo('TR'), date: Date.now(), fromLoc: from, toLoc: to, lines: ls, note: note.trim(), by: user.name };
     await put('transfers', t);
     const mv: Move[] = ls.flatMap((l) => [
-      { id: uid(), updatedAt: 0, itemId: l.itemId, locId: from, qty: -(l.qty * l.factor), kind: 'transfer' as const, ref: t.id, date: t.date },
-      { id: uid(), updatedAt: 0, itemId: l.itemId, locId: to, qty: l.qty * l.factor, kind: 'transfer' as const, ref: t.id, date: t.date },
+      { id: uid(), updatedAt: 0, itemId: l.itemId, locId: from, qty: -(l.qty * l.factor), kind: 'transfer' as const, ref: t.id, date: t.date, unit: l.unit },
+      { id: uid(), updatedAt: 0, itemId: l.itemId, locId: to, qty: l.qty * l.factor, kind: 'transfer' as const, ref: t.id, date: t.date, unit: l.unit },
     ]);
     await putMany('moves', mv); await log(user, 'Stock transfer', t.no + ' · ' + ls.length + ' items', t.id, 'transfer');
     toast('Transfer ' + t.no + ' saved'); open({ s: 'Transfers' });

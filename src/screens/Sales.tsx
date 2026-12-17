@@ -1,32 +1,34 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, put, putMany, uid, type Move } from '../db';
-import { pkr, billStatus, billPaid, dateText, timeText, customerBalance, can, loadAll, clearedSum, nextNo, log } from '../logic';
+import { pkr, billStatus, billPaid, dateText, timeText, customerBalance, can, loadAll, clearedSum, nextNo, log, counterOnly } from '../logic';
 import { useApp, Head, Badge, Modal, Field } from '../ui';
 import { Bill, printBill, billText, waLink, type PrintSize } from '../print';
 import { completeSale } from './NewSale';
 
 export function Sales({ p }: { p: Record<string, string> }) {
-  const { open } = useApp();
-  const [q, setQ] = useState(''); const [f, setF] = useState(p.f || 'all'); const [range, setRange] = useState('30');
+  const { open, user } = useApp();
+  const onlyPos = counterOnly(user);
+  const [q, setQ] = useState(''); const [f, setF] = useState(onlyPos ? 'pos' : p.f || 'all'); const [range, setRange] = useState('30');
   const d = useLiveQuery(loadAll, []);
   if (!d) return <div className="page muted">Loading…</div>;
   const t = q.trim().toLowerCase(); const from = range === 'all' ? 0 : Date.now() - Number(range) * 86400000;
   const name = (cid: string | null, w: string) => (cid ? d.customers.find((c) => c.id === cid)?.name || '?' : w || 'Walk-in');
   const rows = d.sales.filter((s) => s.status !== 'quote').filter((s) => {
     const stt = billStatus(s, d.receipts);
-    const okF = f === 'all' || (f === 'draft' && s.status === 'draft') || (f === 'unpaid' && (stt === 'Unpaid' || stt === 'Partly paid'))
+    if (onlyPos && s.kind !== 'pos') return false;
+    const okF = f === 'all' || (f === 'pos' && s.kind === 'pos') || (f === 'wholesale' && s.kind !== 'pos') || (f === 'draft' && s.status === 'draft') || (f === 'unpaid' && (stt === 'Unpaid' || stt === 'Partly paid'))
       || (f === 'walkin' && !s.customerId && s.status === 'done' && stt !== 'Paid') || (f === 'cheque' && s.status === 'done' && s.pays.some((x) => !x.cleared)) || (f === 'cancelled' && s.status === 'cancelled');
     return okF && s.date >= from && (!t || (s.no + ' ' + name(s.customerId, s.walkinName) + ' ' + s.remarks).toLowerCase().includes(t));
   }).sort((a, b) => b.date - a.date);
   const sum = rows.filter((s) => s.status === 'done').reduce((a, s) => a + s.total, 0);
   return (
     <div className="page">
-      <Head title="Sales List" sub={rows.length + ' bills · ' + pkr(sum)}><button className="btn" onClick={() => open({ s: 'QuickSale' })}>Quick Sale</button><button className="btn pri" onClick={() => open({ s: 'NewSale' })}>+ New Sale</button></Head>
+      <Head title={onlyPos ? 'Counter Bills' : 'Sales List'} sub={rows.length + ' bills · ' + pkr(sum)}><button className={'btn' + (onlyPos ? ' pri' : '')} onClick={() => open({ s: 'QuickSale' })}>Quick Sale</button>{!onlyPos && <button className="btn pri" onClick={() => open({ s: 'NewSale' })}>+ New Sale</button>}</Head>
       <div className="card">
         <input className="inp" placeholder="Search bill no., customer or remarks" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="row">
-          {[['all', 'All'], ['unpaid', 'Unpaid'], ['draft', 'Drafts / approval'], ['walkin', 'Walk-in credit'], ['cheque', 'Cheques pending'], ['cancelled', 'Cancelled']].map(([k, l]) => <button key={k} className={'chip' + (f === k ? ' on' : '')} onClick={() => setF(k)}>{l}</button>)}
+          {(onlyPos ? [['pos', 'Counter bills'], ['unpaid', 'Udhaar']] : [['all', 'All'], ['wholesale', 'Wholesale'], ['pos', 'Retail counter'], ['unpaid', 'Unpaid'], ['draft', 'Drafts / approval'], ['walkin', 'Walk-in credit'], ['cheque', 'Cheques pending'], ['cancelled', 'Cancelled']]).map(([k, l]) => <button key={k} className={'chip' + (f === k ? ' on' : '')} onClick={() => setF(k)}>{l}</button>)}
           <select className="sel" style={{ width: 140 }} value={range} onChange={(e) => setRange(e.target.value)} aria-label="Date range"><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="all">All time</option></select>
         </div>
       </div>
@@ -65,7 +67,7 @@ export function SaleView({ p }: { p: Record<string, string> }) {
   const allocs = d.receipts!.filter((r) => r.alloc.some((a) => a.saleId === s.id));
   const doCancel = async () => {
     if (!reason.trim()) return;
-    const back: Move[] = s.lines.map((l) => ({ id: uid(), updatedAt: 0, itemId: l.itemId, locId: s.locId, qty: l.qty * l.factor, kind: 'cancel', ref: s.id, date: Date.now() }));
+    const back: Move[] = s.lines.map((l) => ({ id: uid(), updatedAt: 0, itemId: l.itemId, locId: l.locId || s.locId, qty: l.qty * l.factor, kind: 'cancel', ref: s.id, date: Date.now(), unit: l.unit }));
     await put('sales', { ...s, status: 'cancelled', cancelReason: reason.trim() + ' · by ' + user.name }); await putMany('moves', back); await log(user, 'Bill cancelled', s.no + ' · ' + reason.trim(), s.id, 'sale');
     setCancel(false); toast('Bill cancelled, stock returned');
   };
@@ -113,7 +115,7 @@ export function SaleView({ p }: { p: Record<string, string> }) {
           {s.status === 'done' && can(user, 'returns') && <button className="btn" onClick={() => open({ s: 'NewSalesReturn', p: { sale: s.id } })}>Return items</button>}
           {s.status === 'done' && can(user, 'cancelSale') && <button className="btn danger" onClick={() => setCancel(true)}>Cancel bill</button>}
           {s.status === 'draft' && <button className="btn" onClick={() => open({ s: 'NewSale', p: { id: s.id } })}>Open draft</button>}
-          {s.status === 'draft' && s.needsApproval && can(user, 'overLimit') && <button className="btn good" onClick={async () => { const no = await nextNo('INV'); await completeSale({ ...s, no, date: Date.now() }); toast('Approved · ' + no); }}>Approve & complete</button>}
+          {s.status === 'draft' && s.needsApproval && can(user, 'overLimit') && <button className="btn good" onClick={async () => { const no = await nextNo(s.kind === 'pos' ? 'RT' : 'INV'); await completeSale({ ...s, no, date: Date.now() }); toast('Approved · ' + no); }}>Approve & complete</button>}
         </aside>
       </div>
       {cancel && (

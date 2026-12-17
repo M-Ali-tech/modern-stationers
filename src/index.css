@@ -166,7 +166,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .arrow:hover:not(:disabled) { background: rgba(255,255,255,0.3); }
 .arrow:disabled { opacity: 0.35; cursor: default; }
 .menu-bg { position: fixed; inset: 0; z-index: 49; }
-.leftmenu { position: absolute; left: 0; top: 50px; z-index: 50; width: 260px; max-height: calc(100vh - 80px); overflow-y: auto; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(15,23,42,0.18); padding: 6px; display: flex; flex-direction: column; }
+.leftmenu { position: absolute; left: 0; top: 50px; z-index: 50; width: 230px; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(15,23,42,0.18); padding: 6px; display: flex; flex-direction: column; }
 .leftmenu button { height: 36px; border: 0; background: none; text-align: left; padding: 0 10px; border-radius: 6px; font-size: 14px; cursor: pointer; color: var(--ink); display: flex; align-items: center; gap: 8px; flex: none; }
 .leftmenu button:hover { background: #F1F5F9; }
 .leftmenu .lm-home { font-weight: 700; }
@@ -179,3 +179,15 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 /* Text always starts from the left */
 button.link, .tab .t, .drop button, td, th { text-align: left; }
 .tbl td.r, .tbl th.r { text-align: right; }
+
+/* Left menu: headings, options open at the side */
+.lm-row { position: relative; display: flex; flex-direction: column; }
+.leftmenu .lm-head { font-weight: 600; }
+.leftmenu .lm-head.on { background: #EFF6FF; color: var(--accent); }
+.lm-arrow { color: var(--mute); font-size: 18px; }
+.lm-sub { position: absolute; left: calc(100% + 4px); top: -6px; width: 230px; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(15,23,42,0.18); padding: 6px; display: flex; flex-direction: column; z-index: 51; }
+.lm-sub::before { content: ''; position: absolute; left: -8px; top: 0; width: 8px; height: 100%; }
+.lm-sub button { height: 36px; border: 0; background: none; text-align: left; padding: 0 10px; border-radius: 6px; font-size: 14px; cursor: pointer; color: var(--ink); flex: none; }
+.lm-sub button:hover, .lm-sub button:focus-visible { background: #F1F5F9; }
+.leftmenu .grow { flex: 1 1 auto; }
+.inp[aria-invalid="true"], .inp[aria-invalid="true"]:focus { border-color: var(--bad) !important; box-shadow: 0 0 0 3px #FECACA !important; }

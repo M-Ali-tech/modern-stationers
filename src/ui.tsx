@@ -7,7 +7,7 @@ export type ScreenName =
   | 'NewSale' | 'QuickSale' | 'Sales' | 'SaleView' | 'ReceivePayment' | 'ReceiptView' | 'Settings' | 'Users' | 'MyAccount'
   | 'Vendors' | 'VendorForm' | 'VendorProfile' | 'NewPurchase' | 'Purchases' | 'PurchaseView' | 'PayVendor' | 'VPaymentView' | 'PurchaseReturns' | 'NewPurchaseReturn'
   | 'Transfers' | 'NewTransfer' | 'StockCount' | 'Reorder' | 'BulkPrice' | 'WorkOrders' | 'NewWorkOrder'
-  | 'Quotations' | 'SalesReturns' | 'NewSalesReturn' | 'CashBank' | 'Reports' | 'ActivityLog' | 'ImportExport' | 'Modules';
+  | 'Quotations' | 'SalesReturns' | 'NewSalesReturn' | 'CashBank' | 'Reports' | 'ActivityLog' | 'ImportExport' | 'Modules' | 'DayClose';
 export interface Screen { s: ScreenName; p?: Record<string, string> }
 export type Device = 'desktop' | 'tablet' | 'mobile';
 export interface Ctx {
@@ -20,7 +20,7 @@ export const useApp = () => { const c = useContext(AppCtx); if (!c) throw new Er
 
 export const TITLES: Record<ScreenName, string> = {
   Home: 'Home', Items: 'Items', ItemForm: 'Item', ItemProfile: 'Item', Customers: 'Customers', CustomerForm: 'Customer', CustomerProfile: 'Customer',
-  NewSale: 'New Sale', QuickSale: 'Quick Sale (POS)', Sales: 'Sales List', SaleView: 'Bill', ReceivePayment: 'Receive Payment', ReceiptView: 'Receipt',
+  NewSale: 'New Sale', QuickSale: 'Retail Counter', DayClose: 'Day Close', Sales: 'Sales List', SaleView: 'Bill', ReceivePayment: 'Receive Payment', ReceiptView: 'Receipt',
   Settings: 'Settings', Users: 'Users & Roles', MyAccount: 'My Account',
   Vendors: 'Vendors', VendorForm: 'Vendor', VendorProfile: 'Vendor', NewPurchase: 'New Purchase', Purchases: 'Purchases', PurchaseView: 'Purchase', PayVendor: 'Pay Vendor', VPaymentView: 'Vendor Payment',
   PurchaseReturns: 'Purchase Returns', NewPurchaseReturn: 'Purchase Return', Transfers: 'Stock Transfers', NewTransfer: 'Transfer Stock', StockCount: 'Stock Count', Reorder: 'Reorder List',

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, put, putMany, uid, type Vendor, type Purchase, type PLine, type PayLine, type Move, type VPayment, type VAlloc, type PReturn, type RLine, type Item, type User } from '../db';
+import { db, put, putMany, uid, type Vendor, type VendType, type Purchase, type PLine, type PayLine, type Move, type VPayment, type VAlloc, type PReturn, type RLine, type Item, type User } from '../db';
 import {
   pkr, fmt, num, dateText, can, nextNo, loadAll, clearedSum, pendingSum, stockMap, mixedQty, log,
   pGoods, pBilled, pOrderTotal, pPaid, pPayStatus, pDue, landedPerBase, vendorBalance, vendorLedger,
@@ -18,7 +18,7 @@ async function receiveInto(p: Purchase, deltas: number[], d: All, method: 'avera
   p.lines.forEach((l, i) => {
     const q = deltas[i]; if (!q || q <= 0) return;
     const base = q * l.factor;
-    moves.push({ id: uid(), updatedAt: 0, itemId: l.itemId, locId: p.locId, qty: base, kind: 'purchase', ref: p.id, date: Date.now() });
+    moves.push({ id: uid(), updatedAt: 0, itemId: l.itemId, locId: p.locId, qty: base, kind: 'purchase', ref: p.id, date: Date.now(), unit: l.unit });
     const it = changed.get(l.itemId) || d.items.find((x) => x.id === l.itemId); if (!it) return;
     const have = Math.max(0, (st.get(it.id) || 0)); st.set(it.id, have + base);
     const cost = method === 'last' || have === 0 ? landed[i] : (have * it.cost + base * landed[i]) / (have + base);
@@ -37,7 +37,9 @@ export function Vendors(_: { p: Record<string, string> }) {
   if (!d) return <div className="page muted">Loading…</div>;
   const t = q.trim().toLowerCase();
   const rows = d.vendors.map((v) => ({ v, bal: vendorBalance(v, d.purchases, d.vpayments, d.preturns) }))
-    .filter(({ v, bal }) => (!t || (v.code + ' ' + v.name + ' ' + v.contact + ' ' + v.phone + ' ' + v.city).toLowerCase().includes(t)) && (f === 'all' || (f === 'payable' && bal > 0) || (f === 'advance' && bal < 0)));
+    .filter(({ v, bal }) => (!t || (v.code + ' ' + v.name + ' ' + v.contact + ' ' + v.phone + ' ' + v.city + ' ' + v.address).toLowerCase().includes(t))
+      && (f === 'all' || (v.type || 'credit') === f || (f === 'payable' && bal > 0) || (f === 'advance-bal' && bal < 0) || (f === 'over' && !!v.limit && bal > v.limit)))
+    .sort((a, b) => a.v.name.localeCompare(b.v.name));
   const total = rows.reduce((a, r) => a + (r.bal > 0 ? r.bal : 0), 0);
   return (
     <div className="page">
@@ -46,15 +48,15 @@ export function Vendors(_: { p: Record<string, string> }) {
         {can(user, 'purchase') && <button className="btn pri" onClick={() => open({ s: 'VendorForm' })}>+ New Vendor</button>}
       </Head>
       <div className="card">
-        <input className="inp" placeholder="Search code, name, contact, phone or city" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="row">{[['all', 'All'], ['payable', 'We owe them'], ['advance', 'Advance given']].map(([k, l]) => <button key={k} className={'chip' + (f === k ? ' on' : '')} onClick={() => setF(k)}>{l}</button>)}</div>
+        <input className="inp" placeholder="Search code, company, contact person, phone or city" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="row">{[['all', 'All'], ...VTYPES.map((x) => [x, VTYPE_LABEL[x]]), ['payable', 'We owe them'], ['advance-bal', 'Advance given'], ['over', 'Over credit limit']].map(([k, l]) => <button key={k} className={'chip' + (f === k ? ' on' : '')} onClick={() => setF(k)}>{l}</button>)}</div>
       </div>
       {rows.length === 0 ? <div className="empty">No vendors yet.</div> : (
-        <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Code</th><th>Vendor</th><th>Phone</th><th>City</th><th className="r">Balance</th></tr></thead><tbody>
+        <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Code</th><th>Company / Contact</th><th>Phone</th><th>City</th><th>Type</th><th className="r">Balance</th></tr></thead><tbody>
           {rows.map(({ v, bal }) => (
             <tr key={v.id} className="click" onClick={() => open({ s: 'VendorProfile', p: { id: v.id } })}>
-              <td className="mono">{v.code}</td><td><button className="link">{v.name}</button>{v.contact && <div className="small muted">{v.contact}</div>}</td><td>{v.phone}</td><td>{v.city}</td>
-              <td className="r" style={{ fontWeight: 600, color: bal > 0 ? 'var(--warn)' : bal < 0 ? 'var(--good)' : undefined }}>{bal > 0 ? pkr(bal) + ' payable' : bal < 0 ? pkr(-bal) + ' advance' : '0'}</td>
+              <td className="mono">{v.code}</td><td><button className="link">{v.name}</button>{v.contact && <div className="small muted">{v.contact}</div>}</td><td>{v.phone}</td><td>{v.city}</td><td>{VTYPE_LABEL[v.type || 'credit']}</td>
+              <td className="r" style={{ fontWeight: 600, color: bal > 0 ? (v.limit && bal > v.limit ? 'var(--bad)' : 'var(--warn)') : bal < 0 ? 'var(--good)' : undefined }}>{bal > 0 ? pkr(bal) + ' payable' : bal < 0 ? pkr(-bal) + ' advance' : '0'}</td>
             </tr>
           ))}
         </tbody></table></div>
@@ -69,29 +71,34 @@ export function VendorForm({ p }: { p: Record<string, string> }) {
   useEffect(() => {
     (async () => {
       if (p.id) { const x = await db.vendors.get(p.id); if (x) { setV(x); setTitle(x.name); } }
-      else { setV({ id: uid(), updatedAt: 0, code: await nextNo('VEN'), name: '', contact: '', phone: '', city: 'Lahore', address: '', opening: 0, terms: '', notes: '', active: true }); setTitle('New Vendor'); }
+      else { setV({ id: uid(), updatedAt: 0, code: await nextNo('VEN'), name: '', contact: '', phone: '', city: 'Lahore', address: '', opening: 0, terms: '', notes: '', active: true, type: 'credit', limit: 0 }); setTitle('New Vendor'); }
     })();
   }, [p.id]); // eslint-disable-line
   if (!v) return <div className="page muted">Loading…</div>;
   const set = (x: Partial<Vendor>) => setV({ ...v, ...x });
   const save = async () => {
-    if (!v.name.trim()) { setErr('Name is required.'); return; }
-    await put('vendors', { ...v, name: v.name.trim() }); await log(user, p.id ? 'Vendor edited' : 'Vendor added', v.name, v.id, 'vendor');
+    if (!v.name.trim()) { setErr('Company name is required.'); return; }
+    if (v.phone) { const dup = (await db.vendors.where('phone').equals(v.phone).toArray()).find((x) => x.id !== v.id && !x.deleted); if (dup) { setErr('Phone already used by ' + dup.name + ' (' + dup.code + ').'); return; } }
+    await put('vendors', { ...v, name: v.name.trim(), contact: v.contact.trim() }); await log(user, p.id ? 'Vendor edited' : 'Vendor added', v.name, v.id, 'vendor');
     toast('Vendor saved'); open(p.back === 'purchase' ? { s: 'NewPurchase', p: { vendor: v.id } } : { s: 'VendorProfile', p: { id: v.id } });
   };
   return (
     <div className="page">
       <Head title={p.id ? 'Edit Vendor' : 'New Vendor'} sub={v.code}><button className="btn" onClick={() => open(p.id ? { s: 'VendorProfile', p: { id: v.id } } : { s: 'Vendors' })}>Cancel</button><button className="btn pri" onClick={save}>Save</button></Head>
       {err && <div className="note bad">{err}</div>}
-      <div className="card"><div className="grid2">
+      <div className="card"><h2>Contact</h2><div className="grid2">
         <Field label="Company name *"><input className="inp" value={v.name} onChange={(e) => set({ name: e.target.value })} autoFocus /></Field>
         <Field label="Contact person"><input className="inp" value={v.contact} onChange={(e) => set({ contact: e.target.value })} /></Field>
         <Field label="Phone"><input className="inp" inputMode="numeric" maxLength={15} value={v.phone} onChange={(e) => set({ phone: e.target.value.replace(/\D/g, '') })} placeholder="03001234567" /></Field>
         <Field label="City"><input className="inp" value={v.city} onChange={(e) => set({ city: e.target.value })} /></Field>
-        <Field label="Address"><input className="inp" value={v.address} onChange={(e) => set({ address: e.target.value })} /></Field>
+        <Field label="Address / market"><input className="inp" value={v.address} onChange={(e) => set({ address: e.target.value })} /></Field>
+        <Field label="Code" hint="Fixed · cannot be changed"><input className="inp mono" value={v.code} readOnly tabIndex={-1} style={{ background: '#F1F5F9', color: 'var(--mute)' }} /></Field>
+      </div></div>
+      <div className="card"><h2>Account</h2><div className="grid2">
+        <Field label="Vendor type"><select className="sel" value={v.type || 'credit'} onChange={(e) => set({ type: e.target.value as VendType })}>{VTYPES.map((t) => <option key={t} value={t}>{VTYPE_LABEL[t]}</option>)}</select></Field>
+        <Field label="Credit limit they give us (PKR)" hint="0 = no limit"><input className="inp r" value={String(v.limit || '')} onChange={(e) => set({ limit: num(e.target.value) })} /></Field>
         <Field label="Payment terms"><input className="inp" value={v.terms} onChange={(e) => set({ terms: e.target.value })} placeholder="e.g. 15 days" /></Field>
         <Field label="Opening balance (PKR)" hint="We owe them = positive. Advance given = negative."><input className="inp r" value={String(v.opening || '')} onChange={(e) => set({ opening: num(e.target.value) })} /></Field>
-        <Field label="Code" hint="Fixed · cannot be changed"><input className="inp mono" value={v.code} readOnly tabIndex={-1} style={{ background: '#F1F5F9', color: 'var(--mute)' }} /></Field>
         <Field label="Notes (schemes, claims)"><input className="inp" value={v.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
       </div><label className="row small"><input type="checkbox" checked={v.active} onChange={(e) => set({ active: e.target.checked })} /> Active</label></div>
     </div>
@@ -113,19 +120,20 @@ export function VendorProfile({ p }: { p: Record<string, string> }) {
   const unpaid = ps.filter((x) => pDue(x, d.vpayments, d.preturns) > 0.5);
   return (
     <div className="page">
-      <Head title={v.name} sub={[v.code, v.contact, v.phone, v.city, v.terms].filter(Boolean).join(' · ')}>
+      <Head title={v.name} sub={[v.code, v.contact, v.phone, v.city, VTYPE_LABEL[v.type || 'credit'], v.terms].filter(Boolean).join(' · ')}>
         {can(user, 'purchase') && <button className="btn" onClick={() => open({ s: 'VendorForm', p: { id: v.id } })}>Edit</button>}
         {can(user, 'payVendor') && <button className="btn" onClick={() => open({ s: 'PayVendor', p: { vendor: v.id } })}>Pay Vendor</button>}
         {can(user, 'purchase') && <button className="btn pri" onClick={() => open({ s: 'NewPurchase', p: { vendor: v.id } })}>New Purchase</button>}
       </Head>
       <div className="grid4">
         <Stat k="Balance" v={led.balance > 0 ? pkr(led.balance) + ' payable' : led.balance < 0 ? pkr(-led.balance) + ' adv.' : 'PKR 0'} color={led.balance > 0 ? 'var(--warn)' : 'var(--good)'} />
+        <Stat k="Credit limit" v={v.limit ? pkr(v.limit) : 'No limit'} note={v.limit && led.balance > v.limit ? 'Over limit' : v.terms} color={v.limit && led.balance > v.limit ? 'var(--bad)' : undefined} />
         <Stat k="Unpaid bills" v={String(unpaid.length)} />
         <Stat k="Open orders" v={String(ps.filter((x) => x.status === 'waiting' || x.status === 'ordered' || x.status === 'partial').length)} />
         <Stat k="Total purchased" v={pkr(ps.reduce((a, x) => a + pBilled(x), 0))} />
       </div>
       {v.notes && <div className="note warn">{v.notes}</div>}
-      <div className="row">{['Purchases', 'Ledger', 'Payments', 'Returns'].map((t) => <button key={t} className={'chip' + (tab === t ? ' on' : '')} onClick={() => setTab(t)}>{t}</button>)}</div>
+      <div className="row">{['Purchases', 'Ledger', 'Payments', 'Returns', 'Items'].map((t) => <button key={t} className={'chip' + (tab === t ? ' on' : '')} onClick={() => setTab(t)}>{t}</button>)}</div>
       {tab === 'Purchases' && <PurchaseTable rows={ps} d={d} />}
       {tab === 'Ledger' && (
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Date</th><th>Details</th><th>Ref</th><th className="r">Paid / returned</th><th className="r">Bill</th><th className="r">Balance</th></tr></thead><tbody>
@@ -140,7 +148,28 @@ export function VendorProfile({ p }: { p: Record<string, string> }) {
       )}
       {tab === 'Payments' && (vps.length === 0 ? <div className="empty">No payments yet.</div> : <VPayTable rows={vps} d={d} />)}
       {tab === 'Returns' && (prs.length === 0 ? <div className="empty">No returns.</div> : <PReturnTable rows={prs} d={d} />)}
+      {tab === 'Items' && <VendorItems ps={ps} />}
     </div>
+  );
+}
+
+const VTYPES: VendType[] = ['cash', 'credit', 'advance'];
+const VTYPE_LABEL: Record<VendType, string> = { cash: 'Cash', credit: 'Credit', advance: 'Advance' };
+
+/** Items bought from one vendor: last rate, total qty, last date */
+function VendorItems({ ps }: { ps: Purchase[] }) {
+  const { open } = useApp();
+  const m = new Map<string, { id: string; name: string; unit: string; rate: number; qty: number; date: number; no: string }>();
+  ps.filter((x) => x.status !== 'cancelled').sort((a, b) => a.date - b.date).forEach((x) => x.lines.forEach((l) => {
+    const r = m.get(l.itemId) || { id: l.itemId, name: l.name, unit: l.unit, rate: 0, qty: 0, date: 0, no: '' };
+    r.qty += (x.kind === 'po' ? l.recv : l.qty) * l.factor; r.rate = l.rate; r.unit = l.unit; r.date = x.date; r.no = x.no; m.set(l.itemId, r);
+  }));
+  const rows = [...m.values()].sort((a, b) => b.date - a.date);
+  if (!rows.length) return <div className="empty">No items bought from this vendor yet.</div>;
+  return (
+    <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Item</th><th className="r">Last rate</th><th>Unit</th><th className="r">Total received (base)</th><th>Last bought</th><th>Bill</th></tr></thead><tbody>
+      {rows.map((r) => <tr key={r.id} className="click" onClick={() => open({ s: 'ItemProfile', p: { id: r.id } })}><td><button className="link">{r.name}</button></td><td className="r">{pkr(r.rate)}</td><td>{r.unit}</td><td className="r">{fmt(r.qty)}</td><td>{dateText(r.date)}</td><td>{r.no}</td></tr>)}
+    </tbody></table></div>
   );
 }
 
@@ -587,7 +616,7 @@ export function NewPurchaseReturn({ p }: { p: Record<string, string> }) {
     if (!reason.trim()) { setMsg('Write the reason (damaged, wrong item, expired).'); return; }
     const r: PReturn = { id: uid(), updatedAt: 0, no: await nextNo('PR'), date: Date.now(), vendorId: v.id, purchaseId: pid, lines: ls.map(({ max: _m, ...l }) => l), total: ls.reduce((a, l) => a + l.qty * l.rate, 0), locId, reason: reason.trim(), by: user.name };
     await put('preturns', r);
-    await putMany('moves', ls.map((l) => ({ id: uid(), updatedAt: 0, itemId: l.itemId, locId, qty: -(l.qty * l.factor), kind: 'preturn' as const, ref: r.id, date: r.date })));
+    await putMany('moves', ls.map((l) => ({ id: uid(), updatedAt: 0, itemId: l.itemId, locId, qty: -(l.qty * l.factor), kind: 'preturn' as const, ref: r.id, date: r.date, unit: l.unit })));
     await log(user, 'Purchase return', r.no + ' · ' + v.name + ' · ' + pkr(r.total), r.id, 'preturn');
     toast('Return ' + r.no + ' saved · vendor balance reduced'); open({ s: 'PurchaseReturns' });
   };

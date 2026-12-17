@@ -31,6 +31,7 @@ export default function Home(_: { p: Record<string, string> }) {
     ['Quick Sale (POS)', () => open({ s: 'QuickSale' }), true],
     ['Receive Payment', () => open({ s: 'ReceivePayment' }), can(user, 'receive')],
     ['New Customer', () => open({ s: 'CustomerForm' }), can(user, 'manageCustomers')],
+    ['New Vendor', () => open({ s: 'VendorForm' }), can(user, 'purchase')],
     ['New Purchase', () => open({ s: 'NewPurchase' }), can(user, 'purchase')],
     ['New Item', () => open({ s: 'ItemForm' }), can(user, 'manageItems')],
   ];

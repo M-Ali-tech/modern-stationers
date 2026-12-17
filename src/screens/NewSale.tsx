@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, put, putMany, uid, type Sale, type SaleLine, type PayLine, type Item, type Move } from '../db';
 import { log, pkr, fmt, num, saleTotals, clearedSum, pendingSum, customerBalance, priceFor, stockMap, mixedQty, lineNet, can, nextNo, loadAll } from '../logic';
 import { useApp, Head, Picker, Field, type PickItem } from '../ui';
+import { useBreakPrompt, breakNeeds } from '../units';
 
 export const parseQtyPrefix = (q: string) => { const m = /^\s*(\d+(?:\.\d+)?)\s*\*\s*(.*)$/.exec(q); return m ? { n: Math.max(0.001, +m[1]), t: m[2].trim() } : { n: 1, t: q.trim() }; };
 export function findItems(items: Item[], text: string, limit = 8): Item[] {
@@ -14,7 +15,7 @@ export function findItems(items: Item[], text: string, limit = 8): Item[] {
 
 /** Save a completed sale: stock out + sale record. Returns problems or null. */
 export async function completeSale(s: Sale): Promise<void> {
-  const moves: Move[] = s.lines.map((l) => ({ id: uid(), updatedAt: 0, itemId: l.itemId, locId: s.locId, qty: -(l.qty * l.factor), kind: 'sale', ref: s.id, date: s.date }));
+  const moves: Move[] = s.lines.map((l) => ({ id: uid(), updatedAt: 0, itemId: l.itemId, locId: l.locId || s.locId, qty: -(l.qty * l.factor), kind: 'sale', ref: s.id, date: s.date, unit: l.unit }));
   await put('sales', { ...s, status: 'done', needsApproval: false });
   await putMany('moves', moves);
   await log(s.by, 'Sale completed', s.no + ' · ' + pkr(s.total) + (s.kind === 'pos' ? ' · POS' : ''), s.id, 'sale');
@@ -38,6 +39,7 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
   const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
   const custRef = useRef<HTMLInputElement>(null); const itemRef = useRef<HTMLInputElement>(null);
   const qtyRefs = useRef<Record<number, HTMLInputElement | null>>({});
+  const brk = useBreakPrompt(user, d?.locations || []);
 
   useEffect(() => {
     if (!d) return;
@@ -113,6 +115,7 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
   const complete = async () => {
     if (problems.length) { setMsg(problems[0]); return; }
     if (needApproval) { setMsg('Over credit limit. Use "Send for approval" — a Manager must complete it.'); return; }
+    if (!(await brk.ask(breakNeeds(lines, d.items, d.moves, (l) => l.locId || locId)))) return;
     setBusy(true);
     const s = await build('done'); await completeSale(s);
     if (fromQuote) { const q = await db.sales.get(fromQuote); if (q) await put('sales', { ...q, convertedTo: s.id }); }
@@ -131,7 +134,7 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
   };
   const accName = (id: string) => d.accounts.find((a) => a.id === id)?.name || '?';
   return (
-    <div className="page">
+    <div className="page">{brk.ui}
       <Head title={isQuote ? 'New Quotation' : fromQuote ? 'Sale from quotation' : draftId ? 'Draft ' + draftNo : 'New Sale'} sub={'Rates: ' + (pricing === 'wholesale' ? 'Wholesale' : 'Retail') + ' · ' + user.name}>
         <select className="sel" style={{ width: 160 }} value={locId} onChange={(e) => setLocId(e.target.value)} aria-label="Sell from">{d.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
       </Head>

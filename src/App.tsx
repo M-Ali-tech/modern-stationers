@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, local, type User } from './db';
-import { hashPass, timeText } from './logic';
+import { hashPass, timeText, can, counterOnly } from './logic';
 import { ensureBasics } from './seed';
 import { onStatus, startSync, syncNow, type SyncStatus } from './sync';
 import { AppCtx, TITLES, Icon, ICONS, type Ctx, type Device, type Screen, type ScreenName } from './ui';
@@ -15,12 +15,13 @@ import { ReceivePayment, ReceiptView } from './screens/Payments';
 import { Settings, Users, MyAccount } from './screens/Settings';
 import { Vendors, VendorForm, VendorProfile, NewPurchase, Purchases, PurchaseView, PayVendor, VPaymentView, PurchaseReturns, NewPurchaseReturn } from './screens/Purchases';
 import { Transfers, NewTransfer, StockCount, Reorder, BulkPrice, WorkOrders, NewWorkOrder } from './screens/Inventory';
+import { DayClose } from './screens/Counter';
 import { Quotations, SalesReturns, NewSalesReturn, CashBank, Reports, ActivityLog, ImportExport, Modules, moduleGroups } from './screens/More';
 
 const SCREENS: Record<ScreenName, (p: { p: Record<string, string> }) => ReactNode> = {
   Home, Items, ItemForm, ItemProfile, Customers, CustomerForm, CustomerProfile, NewSale, QuickSale, Sales, SaleView, ReceivePayment, ReceiptView, Settings, Users, MyAccount,
   Vendors, VendorForm, VendorProfile, NewPurchase, Purchases, PurchaseView, PayVendor, VPaymentView, PurchaseReturns, NewPurchaseReturn,
-  Transfers, NewTransfer, StockCount, Reorder, BulkPrice, WorkOrders, NewWorkOrder, Quotations, SalesReturns, NewSalesReturn, CashBank, Reports, ActivityLog, ImportExport, Modules,
+  Transfers, NewTransfer, StockCount, Reorder, BulkPrice, WorkOrders, NewWorkOrder, Quotations, SalesReturns, NewSalesReturn, CashBank, Reports, ActivityLog, ImportExport, Modules, DayClose,
 };
 
 function useDevice(): Device {
@@ -81,10 +82,11 @@ interface Tab { id: number; s: Screen; title?: string; y?: number; back?: Screen
 const loadTabs = (uid: string): Tab[] => { try { const t = JSON.parse(local.get('tabs.' + uid, '[]')) as Tab[]; return t.length ? t : [{ id: 1, s: { s: 'Home' } }]; } catch { return [{ id: 1, s: { s: 'Home' } }]; } };
 
 function Shell({ user, settings, device, logout }: { user: User; settings: Ctx['settings']; device: Device; logout: () => void }) {
-  const [tabs, setTabs] = useState<Tab[]>(() => loadTabs(user.id));
+  const [tabs, setTabs] = useState<Tab[]>(() => (counterOnly(user) ? [{ id: 1, s: { s: 'QuickSale' } }] : loadTabs(user.id)));
   const [cur, setCur] = useState<number>(() => Number(local.get('curTab.' + user.id, '0')) || tabs[0].id);
   const [menu, setMenu] = useState(false);
-  const [nav0, setNav0] = useState(false);
+  const [nav0, setNav0] = useState(false); const [fly, setFly] = useState('');
+  const co = counterOnly(user);
   const [sheet, setSheet] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [sync, setSync] = useState<SyncStatus>({ state: 'local', last: 0, pending: 0, error: '' });
@@ -137,11 +139,19 @@ function Shell({ user, settings, device, logout }: { user: User; settings: Ctx['
           {nav0 && (
             <>
               <div className="menu-bg" onClick={() => setNav0(false)} />
-              <div className="leftmenu" role="menu">
-                <button className="lm-home" onClick={() => open({ s: 'Home' })}><Icon d={ICONS.home} /> Home</button>
-                {moduleGroups(user).map(([g, , links]) => { const ok = links.filter((l) => l[2]); if (!ok.length) return null; return (
-                  <div key={g} className="lm-grp"><div className="lm-h">{g}</div>
-                    {ok.map(([s, t, , pp], i) => <button key={i} onClick={() => open({ s, p: pp })}>{t}</button>)}
+              <div className="leftmenu" role="menu" onMouseLeave={() => setFly('')}>
+                <button className="lm-home" onMouseEnter={() => setFly('')} onClick={() => open({ s: co ? 'QuickSale' : 'Home' })}><Icon d={ICONS.home} /> {co ? 'Quick Sale' : 'Home'}</button>
+                {moduleGroups(user).map(([g, ic, links]) => { const ok = links.filter((l) => l[2]); if (!ok.length) return null; return (
+                  <div key={g} className="lm-row" onMouseEnter={() => setFly(g)}>
+                    <button className={'lm-head' + (fly === g ? ' on' : '')} aria-expanded={fly === g} onClick={() => setFly(fly === g ? '' : g)}
+                      onKeyDown={(e) => { if (e.key === 'ArrowRight') { setFly(g); setTimeout(() => (document.querySelector('.lm-sub button') as HTMLButtonElement | null)?.focus(), 0); } }}>
+                      <Icon d={ic} /><span className="grow">{g}</span><span className="lm-arrow">›</span></button>
+                    {fly === g && (
+                      <div className="lm-sub" role="menu" aria-label={g}>
+                        <div className="lm-h">{g}</div>
+                        {ok.map(([s, t, , pp], i) => <button key={i} onClick={() => open({ s, p: pp })} onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'Escape') setFly(''); }}>{t}</button>)}
+                      </div>
+                    )}
                   </div>); })}
               </div>
             </>
@@ -163,13 +173,13 @@ function Shell({ user, settings, device, logout }: { user: User; settings: Ctx['
           <button className="userbtn" onClick={() => { setMenu(!menu); setNav0(false); }} aria-expanded={menu}><span className="avatar">{initials}</span>{device === 'desktop' && <span>{user.name} · {user.roles.join(' + ')} ▾</span>}</button>
           {menu && (
             <div className="menu">
-              <button onClick={() => open({ s: 'Modules' })}>All Modules</button>
+              {!co && <button onClick={() => open({ s: 'Modules' })}>All Modules</button>}
               <button onClick={() => open({ s: 'MyAccount' })}>My Account</button>
-              <button onClick={() => open({ s: 'Settings' })}>Settings</button>
-              <button onClick={() => open({ s: 'Sales' })}>Sales List</button>
-              <button onClick={() => open({ s: 'Purchases' })}>Purchases</button>
-              <button onClick={() => open({ s: 'CashBank' })}>Cash & Bank</button>
-              <button onClick={() => open({ s: 'Reports' })}>Reports</button>
+              {can(user, 'settings') && <button onClick={() => open({ s: 'Settings' })}>Settings</button>}
+              {co ? <button onClick={() => open({ s: 'DayClose' })}>Day Close</button> : <button onClick={() => open({ s: 'Sales' })}>Sales List</button>}
+              {(can(user, 'purchase') || can(user, 'payVendor')) && <button onClick={() => open({ s: 'Purchases' })}>Purchases</button>}
+              {(can(user, 'cash') || can(user, 'clearCheque')) && <button onClick={() => open({ s: 'CashBank' })}>Cash & Bank</button>}
+              {can(user, 'reports') && <button onClick={() => open({ s: 'Reports' })}>Reports</button>}
               <button onClick={logout} style={{ color: 'var(--bad)' }}>Sign out</button>
             </div>
           )}
@@ -177,7 +187,7 @@ function Shell({ user, settings, device, logout }: { user: User; settings: Ctx['
       </header>
       <main style={{ flex: '1 1 auto' }}>
         {tabs.map((t) => {
-          const Comp = SCREENS[t.s.s] || Home;
+          const Comp = co && (t.s.s === 'Home' || t.s.s === 'Modules') ? QuickSale : SCREENS[t.s.s] || Home;
           return (
             <div key={t.id + ':' + JSON.stringify(t.s)} className="pane" hidden={t.id !== active.id}>
               <AppCtx.Provider value={getCtx(t)}><Comp p={t.s.p || {}} /></AppCtx.Provider>

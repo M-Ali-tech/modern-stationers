@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, alive, put, putMany, uid, type SReturn, type RLine, type CashTx, type Item, type Customer, type Move, type PayLine, type Sale, type User } from '../db';
 import {
-  pkr, fmt, num, dateText, timeText, can, nextNo, loadAll, stockMap, log, billPaid, billStatus, customerBalance, clearedSum, lineNet,
+  counterOnly, pkr, fmt, num, dateText, timeText, can, nextNo, loadAll, stockMap, log, billPaid, billStatus, customerBalance, clearedSum, lineNet,
   accountRows, accountBalance, vendorBalance, pDue, startOfDay,
 } from '../logic';
 import { useApp, Head, Badge, Field, Stat, Modal, Picker, Icon, ICONS, type PickItem, type ScreenName } from '../ui';
@@ -69,15 +69,16 @@ export function SalesReturns(_: { p: Record<string, string> }) {
 }
 
 export function NewSalesReturn({ p }: { p: Record<string, string> }) {
-  const { open, user, toast } = useApp();
+  const { open, user, toast, settings } = useApp();
+  const co = counterOnly(user);
   const d = useLiveQuery(loadAll, []);
   const [saleId, setSaleId] = useState(p.sale || ''); const [q, setQ] = useState('');
   const [qty, setQty] = useState<Record<number, string>>({}); const [refund, setRefund] = useState(''); const [acc, setAcc] = useState(''); const [reason, setReason] = useState(''); const [msg, setMsg] = useState('');
-  useEffect(() => { if (d && !acc) setAcc((d.accounts.find((a) => a.kind === 'cash') || d.accounts[0])?.id || ''); }, [d]); // eslint-disable-line
+  useEffect(() => { if (d && !acc) setAcc(((co && d.accounts.find((a) => a.id === (settings.counterAccId || 'acc-counter'))) || d.accounts.find((a) => a.kind === 'cash') || d.accounts[0])?.id || ''); }, [d]); // eslint-disable-line
   if (!d) return <div className="page muted">Loading…</div>;
   if (!can(user, 'returns')) return <NoPerm />;
   const s = d.sales.find((x) => x.id === saleId && x.status === 'done');
-  const res: PickItem[] = q.trim() ? d.sales.filter((x) => x.status === 'done' && (x.no + ' ' + (x.customerId ? d.customers.find((c) => c.id === x.customerId)?.name : x.walkinName)).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8)
+  const res: PickItem[] = q.trim() ? d.sales.filter((x) => x.status === 'done' && (!co || x.kind === 'pos') && (x.no + ' ' + (x.customerId ? d.customers.find((c) => c.id === x.customerId)?.name : x.walkinName)).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8)
     .map((x) => ({ key: x.id, label: x.no, sub: (x.customerId ? d.customers.find((c) => c.id === x.customerId)?.name : 'Walk-in') + ' · ' + dateText(x.date), right: pkr(x.total) })) : [];
   const ratio = s && s.gross ? s.total / s.gross : 1;
   const done = (i: number) => (s ? d.sreturns.filter((r) => r.saleId === s.id).reduce((a, r) => a + (r.lines.find((l) => (l as RLine & { li?: number }).li === i)?.qty || 0), 0) : 0);
@@ -95,7 +96,7 @@ export function NewSalesReturn({ p }: { p: Record<string, string> }) {
       lines: ls.map((x) => ({ itemId: x.l.itemId, name: x.l.name, unit: x.l.unit, factor: x.l.factor, qty: x.q, rate: x.rate, li: x.i })), total, refundAccId: acc, refund: rf, locId: s.locId, reason: reason.trim(), by: user.name,
     };
     await put('sreturns', r);
-    await putMany('moves', ls.map((x) => ({ id: uid(), updatedAt: 0, itemId: x.l.itemId, locId: s.locId, qty: x.q * x.l.factor, kind: 'sreturn' as const, ref: r.id, date: r.date })));
+    await putMany('moves', ls.map((x) => ({ id: uid(), updatedAt: 0, itemId: x.l.itemId, locId: x.l.locId || s.locId, qty: x.q * x.l.factor, kind: 'sreturn' as const, ref: r.id, date: r.date, unit: x.l.unit })));
     await log(user, 'Sales return', r.no + ' · ' + s.no + ' · ' + pkr(total) + (rf ? ' · refund ' + pkr(rf) : ''), r.id, 'sreturn');
     toast('Return ' + r.no + ' saved · stock back'); open({ s: 'SalesReturns' });
   };
@@ -231,12 +232,27 @@ export function Reports(_: { p: Record<string, string> }) {
   const costOf = (itemId: string) => d.items.find((i) => i.id === itemId)?.cost || 0;
   const seeCost = can(user, 'seeCost');
   let cols: string[] = []; let rows: (string | number)[][] = []; let foot: (string | number)[] | null = null; let note = '';
-  const REPS = ['Sales by day', 'Sales by item', 'Sales by customer', 'Sales by user', 'Customer balances (aging)', 'Vendor balances', 'Stock value', ...(seeCost ? ['Profit'] : []), 'Expenses'];
+  const REPS = ['Sales by day', 'Retail vs Wholesale', 'Sales by item', 'Sales by customer', 'Sales by user', 'Customer balances (aging)', 'Vendor balances', 'Stock value', ...(seeCost ? ['Profit'] : []), 'Expenses'];
   if (rep === 'Sales by day') {
-    const m = new Map<string, { n: number; t: number; cash: number }>();
-    for (const s of sales) { const k = new Date(s.date).toISOString().slice(0, 10); const x = m.get(k) || { n: 0, t: 0, cash: 0 }; x.n++; x.t += s.total; x.cash += clearedSum(s.pays); m.set(k, x); }
-    cols = ['Date', 'Bills', 'Sales (PKR)', 'Received at sale (PKR)']; rows = [...m.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([k, x]) => [k, x.n, fmt(x.t), fmt(x.cash)]);
-    foot = ['Total', sales.length, fmt(sales.reduce((a, s) => a + s.total, 0)), fmt(sales.reduce((a, s) => a + clearedSum(s.pays), 0))];
+    const m = new Map<string, { n: number; t: number; w: number; r: number; cash: number }>();
+    for (const s of sales) { const k = new Date(s.date).toISOString().slice(0, 10); const x = m.get(k) || { n: 0, t: 0, w: 0, r: 0, cash: 0 }; x.n++; x.t += s.total; if (s.kind === 'pos') x.r += s.total; else x.w += s.total; x.cash += clearedSum(s.pays); m.set(k, x); }
+    const sum = (f: (s: typeof sales[number]) => number) => fmt(sales.reduce((a, s) => a + f(s), 0));
+    cols = ['Date', 'Bills', 'Wholesale (PKR)', 'Retail counter (PKR)', 'Total sales (PKR)', 'Received at sale (PKR)']; rows = [...m.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([k, x]) => [k, x.n, fmt(x.w), fmt(x.r), fmt(x.t), fmt(x.cash)]);
+    foot = ['Total', sales.length, sum((s) => (s.kind === 'pos' ? 0 : s.total)), sum((s) => (s.kind === 'pos' ? s.total : 0)), sum((s) => s.total), sum((s) => clearedSum(s.pays))];
+  } else if (rep === 'Retail vs Wholesale') {
+    const part = (pos: boolean) => {
+      const ss = sales.filter((s) => (s.kind === 'pos') === pos); const rr = rets.filter((r) => (d.sales.find((s) => s.id === r.saleId)?.kind === 'pos') === pos);
+      const rev = ss.reduce((a, s) => a + s.total, 0) - rr.reduce((a, r) => a + r.total, 0);
+      const cogs = ss.reduce((a, s) => a + s.lines.reduce((b, l) => b + l.qty * l.factor * costOf(l.itemId), 0), 0) - rr.reduce((a, r) => a + r.lines.reduce((b, l) => b + l.qty * l.factor * costOf(l.itemId), 0), 0);
+      const credit = ss.reduce((a, s) => a + Math.max(0, s.total - clearedSum(s.pays)), 0);
+      return { n: ss.length, rev, cogs, credit };
+    };
+    const w = part(false), r = part(true);
+    const row = (k: string, x: typeof w) => [k, x.n, fmt(x.rev), fmt(x.credit), ...(seeCost ? [fmt(x.rev - x.cogs)] : [])];
+    cols = ['Side', 'Bills', 'Sales less returns (PKR)', 'Credit / udhaar (PKR)', ...(seeCost ? ['Gross profit (PKR)'] : [])];
+    rows = [row('Wholesale', w), row('Retail counter', r)];
+    foot = row('Total', { n: w.n + r.n, rev: w.rev + r.rev, cogs: w.cogs + r.cogs, credit: w.credit + r.credit });
+    if (seeCost) note = 'Profit is an estimate: it uses each item\'s current cost. Check with your accountant before using it for tax.';
   } else if (rep === 'Sales by item') {
     const m = new Map<string, { name: string; q: number; t: number; c: number }>();
     for (const s of sales) { const ratio = s.gross ? s.total / s.gross : 1; for (const l of s.lines) { const x = m.get(l.itemId) || { name: l.name, q: 0, t: 0, c: 0 }; x.q += l.qty * l.factor; x.t += lineNet(l) * ratio; x.c += l.qty * l.factor * costOf(l.itemId); m.set(l.itemId, x); } }
@@ -391,13 +407,17 @@ export function ImportExport(_: { p: Record<string, string> }) {
 
 // ======================= All modules =======================
 export function moduleGroups(user: User) {
+  const co = counterOnly(user);
   const groups: [string, string, [ScreenName, string, boolean, Record<string, string>?][]][] = [
-    ['Sales', ICONS.plus, [['NewSale', 'New Sale', can(user, 'sell')], ['QuickSale', 'Quick Sale (POS)', can(user, 'sell')], ['Sales', 'Sales List', true], ['Quotations', 'Quotations', can(user, 'sell')], ['SalesReturns', 'Sales Returns', can(user, 'returns')], ['ReceivePayment', 'Receive Payment', can(user, 'receive')], ['Sales', 'Walk-in Credit', true, { f: 'walkin' }]]],
-    ['Customers', ICONS.users, [['Customers', 'Customer List', true], ['CustomerForm', 'New Customer', can(user, 'manageCustomers')]]],
-    ['Purchase', ICONS.doc, [['NewPurchase', 'New Purchase', can(user, 'purchase')], ['Purchases', 'Purchases & Orders', can(user, 'purchase') || can(user, 'payVendor')], ['Purchases', 'Waiting Approval', can(user, 'approvePO'), { f: 'waiting' }], ['PayVendor', 'Pay Vendor', can(user, 'payVendor')], ['PurchaseReturns', 'Purchase Returns', can(user, 'purchase')], ['Vendors', 'Vendors', can(user, 'purchase') || can(user, 'payVendor')]]],
-    ['Inventory', ICONS.box, [['Items', 'Items', true], ['ItemForm', 'New Item', can(user, 'manageItems')], ['NewTransfer', 'Transfer Stock', can(user, 'stock')], ['Transfers', 'Transfers', can(user, 'stock')], ['StockCount', 'Stock Count', can(user, 'stock')], ['Reorder', 'Reorder List', true], ['BulkPrice', 'Bulk Price Update', can(user, 'manageItems') && can(user, 'cancelSale')], ['WorkOrders', 'Work Orders', can(user, 'stock')]]],
-    ['Money', ICONS.list, [['CashBank', 'Cash & Bank', can(user, 'cash') || can(user, 'clearCheque')], ['CashBank', 'Cheques', can(user, 'clearCheque'), { tab: 'Cheques' }], ['Reports', 'Reports', can(user, 'reports')]]],
-    ['Admin', ICONS.home, [['Settings', 'Settings', can(user, 'settings')], ['Users', 'Users & Roles', can(user, 'users')], ['ActivityLog', 'Activity Log', can(user, 'logs')], ['ImportExport', 'Import / Export', can(user, 'settings')], ['MyAccount', 'My Account', true]]],
+    ['Sales', ICONS.plus, [['NewSale', 'New Sale', can(user, 'sell')], ['Sales', 'Sales List', !co], ['Quotations', 'Quotations', can(user, 'sell')], ['SalesReturns', 'Sales Returns', can(user, 'returns') && !co], ['ReceivePayment', 'Receive Payment', can(user, 'receive')], ['Sales', 'Walk-in Credit', !co, { f: 'walkin' }]]],
+    ['Retail Counter', ICONS.bolt, [['QuickSale', 'Quick Sale', can(user, 'counter')], ['Sales', 'Counter Bills', can(user, 'counter'), { f: 'pos' }], ['NewSalesReturn', 'Return / Exchange', can(user, 'counter') && can(user, 'returns')], ['DayClose', 'Day Close', can(user, 'counter')]]],
+    ['Customers', ICONS.users, [['Customers', 'Customer List', !co], ['CustomerForm', 'New Customer', can(user, 'manageCustomers')]]],
+    ['Vendors', ICONS.users, [['Vendors', 'Vendor List', can(user, 'purchase') || can(user, 'payVendor')], ['VendorForm', 'New Vendor', can(user, 'purchase')], ['PayVendor', 'Pay Vendor', can(user, 'payVendor')]]],
+    ['Purchase', ICONS.doc, [['NewPurchase', 'New Purchase', can(user, 'purchase')], ['Purchases', 'Purchases & Orders', can(user, 'purchase') || can(user, 'payVendor')], ['Purchases', 'Waiting Approval', can(user, 'approvePO'), { f: 'waiting' }], ['PurchaseReturns', 'Purchase Returns', can(user, 'purchase')]]],
+    ['Inventory', ICONS.box, [['Items', 'Items', true], ['ItemForm', 'New Item', can(user, 'manageItems')], ['NewTransfer', 'Transfer Stock', can(user, 'stock')], ['Transfers', 'Transfers', can(user, 'stock')], ['StockCount', 'Stock Count', can(user, 'stock')], ['Reorder', 'Reorder List', !co], ['BulkPrice', 'Bulk Price Update', can(user, 'manageItems') && can(user, 'cancelSale')], ['WorkOrders', 'Work Orders', can(user, 'stock')]]],
+    ['Money', ICONS.list, [['CashBank', 'Cash & Bank', can(user, 'cash') || can(user, 'clearCheque')], ['CashBank', 'Cheques', can(user, 'clearCheque'), { tab: 'Cheques' }]]],
+    ['Reports', ICONS.list, [['Reports', 'Reports', can(user, 'reports')], ['ActivityLog', 'Activity Log', can(user, 'logs')]]],
+    ['Admin', ICONS.home, [['Settings', 'Settings', can(user, 'settings')], ['Users', 'Users & Roles', can(user, 'users')], ['ImportExport', 'Import / Export', can(user, 'settings')], ['MyAccount', 'My Account', true]]],
   ];
   return groups;
 }

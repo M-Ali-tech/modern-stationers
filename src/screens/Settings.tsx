@@ -48,6 +48,15 @@ export function Settings(_: { p: Record<string, string> }) {
         </div>
         <div><button className="btn pri" onClick={saveCompany}>Save</button></div>
       </div>
+      <div className="card"><h2>Retail counter</h2>
+        <span className="small muted">The counter's own stock place, its own galla, and how much udhaar a counter bill can give without a Manager.</span>
+        <div className="grid3">
+          <Field label="Counter stock location"><select className="sel" value={s.counterLocId || 'loc-counter'} onChange={(e) => setS({ ...s, counterLocId: e.target.value })}>{(locs || []).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Field>
+          <Field label="Counter galla (cash account)"><select className="sel" value={s.counterAccId || 'acc-counter'} onChange={(e) => setS({ ...s, counterAccId: e.target.value })}>{(accounts || []).filter((x) => x.kind === 'cash').map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+          <Field label="Udhaar limit per bill (PKR)" hint="Above this a Manager must approve. 0 = no limit"><input className="inp r" value={String(s.counterCredit ?? 5000)} onChange={(e) => setS({ ...s, counterCredit: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 })} /></Field>
+        </div>
+        <div><button className="btn pri" onClick={saveCompany}>Save</button></div>
+      </div>
       <EditList title="Payment accounts" rows={accounts} kinds={['cash', 'bank', 'wallet']} onSave={(r) => put('accounts', r as Account)} make={() => ({ id: uid(), updatedAt: 0, name: '', kind: 'bank', active: true } as Account)} />
       <EditList title="Locations (shop, godowns)" rows={locs} onSave={(r) => put('locations', r as Location)} make={() => ({ id: uid(), updatedAt: 0, name: '' } as Location)} />
       <div className="card"><h2>Sync between devices (Supabase)</h2>
@@ -116,7 +125,7 @@ export function Users(_: { p: Record<string, string> }) {
       </tbody></table></div>
       <div className="card small"><h2>What each role can do</h2>
         <div><b>Admin:</b> everything, sees cost, settings, users.</div><div><b>Manager:</b> sell, cancel bills, approve over-limit credit and below-minimum price, items, customers, payments.</div>
-        <div><b>Salesman:</b> sell, add customers. Over-limit credit goes for approval.</div><div><b>Cashier:</b> sell, receive payments, clear cheques.</div><div><b>Storekeeper / Purchaser:</b> items (more in Part 2).</div>
+        <div><b>Salesman:</b> sell, add customers. Over-limit credit goes for approval.</div><div><b>Cashier:</b> sell, receive payments, clear cheques, retail counter.</div><div><b>Counter:</b> retail counter only: Quick Sale, counter bills, returns, Day Close. Opens straight into Quick Sale.</div><div><b>Storekeeper:</b> items and stock. <b>Purchaser:</b> items, vendors, purchases.</div>
       </div>
       {ed && (
         <Modal title={users.some((u) => u.id === ed.id) ? 'Edit user' : 'New user'} onClose={() => { setEd(null); setErr(''); }}>

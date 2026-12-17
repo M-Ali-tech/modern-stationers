@@ -126,3 +126,13 @@ npm run build    # dist/ folder banata hai
 - **GST/tax:** abhi hisaab mein nahi hai. Kab aur kaise lagana hai, ye tax adviser se confirm kar ke batayein.
 - **Cash & Bank:** shuru mein har account ka opening balance Cash & Bank screen par daal dein, warna balance minus mein dikhega.
 - **Profit report** andaza hai: cost item ki aaj ki cost se lagti hai. Tax ke liye accountant se check karwayein.
+
+## Update – 17 Dec 2026 (laptop screen)
+
+- **Vendors**: customer jaisa poora hissa. List (type filter), New Vendor (Contact + Account: vendor type, credit limit, terms, opening), profile mein Purchases, Ledger, Payments, Returns aur **Items** tab. Home par "+ New Vendor".
+- **Item code**: khud banta hai aur fix rehta hai. ✏️ dabane par hi badalta hai. Doosre item ka code ho to laal error aur save nahi hota.
+- **Category**: dropdown, saath "+ Add new category…".
+- **Units kholna**: stock ab yaad rakhta hai kitne carton/packet band hain aur kitne loose. Bill par loose kam hon to poochhta hai "kitne packet kholne hain?". Item profile par **Convert units**. Har unit ki cost aur profit item form mein.
+- **Retail counter**: role **Counter** (seedha Quick Sale), item setting "Counter stock / Wholesale stock", location **Retail Counter**, galla **Counter Galla**, din kholna aur **Day Close**, bill number **RT-**, udhaar (had Settings mein, us se zyada par Manager approval), report **Retail vs Wholesale**.
+- **Menu**: sirf headings; option sath wali side par khulte hain.
+- Practice data mein counter login: `counter` / `counter123`.
