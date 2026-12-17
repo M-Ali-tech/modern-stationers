@@ -73,6 +73,7 @@ function Login({ onIn, company, device }: { onIn: (u: User) => void; company: st
           <label className="lbl">Password<div className="row" style={{ flexWrap: 'nowrap' }}><input className="inp" type={show ? 'text' : 'password'} autoComplete="current-password" value={p} onChange={(e) => setP(e.target.value)} /><button type="button" className="btn" onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button></div></label>
           {err && <div className="note bad">{err}</div>}
           <button className="btn pri lg" type="submit">Sign in</button>
+          <span className="small muted">App version {__BUILD__}</span>
           {!!demos?.length && (
             <div className="demo-logins">
               <span className="small muted">Practice logins · click to sign in</span>
@@ -215,6 +216,7 @@ function Shell({ user, settings, device, logout }: { user: User; settings: Ctx['
           <span className="grow" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{syncText}</span>
           <button className="btn sm" onClick={() => void syncNow()}>Sync now</button>
           <span>{tabs.length} tabs open</span>
+          <span title="App version (time it was built)">v {__BUILD__}</span>
         </footer>
       )}
       {device !== 'desktop' && (
