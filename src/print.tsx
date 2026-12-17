@@ -4,14 +4,14 @@ import type { Sale, Customer, Account, Settings, Receipt } from './db';
 import { fmt, dateText, timeText, lineNet, clearedSum, pendingSum } from './logic';
 
 export type PrintSize = 'A4' | 'A5' | '80mm';
-export interface BillData { sale: Sale; customer: Customer | null; accounts: Account[]; settings: Settings; prevBalance: number | null; copy?: boolean }
+export interface BillData { sale: Sale; customer: Customer | null; accounts: Account[]; settings: Settings; prevBalance: number | null; copy?: boolean; extra?: number }
 
-export function Bill({ sale: s, customer: c, accounts, settings, prevBalance, size, copy }: BillData & { size: PrintSize }) {
+export function Bill({ sale: s, customer: c, accounts, settings, prevBalance, size, copy, extra }: BillData & { size: PrintSize }) {
   const cls = size === 'A4' ? 'a4' : size === 'A5' ? 'a5' : 't80';
   const t80 = size === '80mm';
   const paid = clearedSum(s.pays); const pend = pendingSum(s.pays);
   const accName = (id: string) => accounts.find((a) => a.id === id)?.name || '';
-  const discAmt = s.gross - s.total;
+  const discAmt = s.gross + (s.delivery || 0) + (s.tax || 0) - s.total;
   return (
     <div className={'bill ' + cls}>
       <div style={{ textAlign: 'center' }}>
@@ -36,6 +36,8 @@ export function Bill({ sale: s, customer: c, accounts, settings, prevBalance, si
       <div style={{ borderTop: '1px solid #000', marginTop: 4, paddingTop: 4, marginLeft: t80 ? 0 : '45%' }}>
         <Row k="Items total" v={fmt(s.gross)} />
         {discAmt > 0 && <Row k="Bill discount" v={'−' + fmt(discAmt)} />}
+        {(s.delivery || 0) > 0 && <Row k="Delivery charges" v={fmt(s.delivery || 0)} />}
+        {(s.tax || 0) > 0 && <Row k="Tax" v={fmt(s.tax || 0)} />}
         <Row k="BILL TOTAL (PKR)" v={fmt(s.total)} b />
         {s.pays.filter((p) => p.cleared).map((p, i) => <Row key={i} k={'Received · ' + accName(p.accId)} v={fmt(p.amount)} />)}
         {pend > 0 && <Row k="Cheque (pending)" v={fmt(pend)} />}
@@ -46,8 +48,8 @@ export function Bill({ sale: s, customer: c, accounts, settings, prevBalance, si
         <div style={{ border: '1.5px solid #000', borderRadius: 4, padding: '4px 8px', marginTop: 6 }}>
           <Row k="Previous balance" v={fmt(prevBalance)} />
           <Row k="This bill" v={fmt(s.total)} />
-          <Row k="Received" v={'−' + fmt(paid)} />
-          <Row k="NEW BALANCE" v={fmt(prevBalance + s.total - paid)} b />
+          <Row k="Received" v={'−' + fmt(paid + (extra || 0))} />
+          <Row k="NEW BALANCE" v={fmt(prevBalance + s.total - paid - (extra || 0))} b />
         </div>
       )}
       {s.remarks && <div style={{ marginTop: 6 }}>Remarks: {s.remarks}</div>}

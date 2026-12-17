@@ -193,8 +193,9 @@ export async function nextNo(prefix: NoPrefix): Promise<string> {
 // ---------- Purchases & vendors ----------
 export const pGoods = (p: Purchase, received = false) => p.lines.reduce((a, l) => a + (received ? l.recv : l.qty) * l.rate, 0);
 /** what the vendor bills us: received goods + freight if it is on the vendor's bill */
-export const pBilled = (p: Purchase) => (p.status === 'received' || p.status === 'partial') ? pGoods(p, true) + (p.freightTo === 'vendor' ? p.freight : 0) : 0;
-export const pOrderTotal = (p: Purchase) => pGoods(p) + (p.freightTo === 'vendor' ? p.freight : 0);
+const pExtra = (p: Purchase) => (p.tax || 0) - (p.disc || 0);
+export const pBilled = (p: Purchase) => (p.status === 'received' || p.status === 'partial') ? pGoods(p, true) + (p.freightTo === 'vendor' ? p.freight : 0) + pExtra(p) : 0;
+export const pOrderTotal = (p: Purchase) => pGoods(p) + (p.freightTo === 'vendor' ? p.freight : 0) + pExtra(p);
 export function pPaid(p: Purchase, vps: VPayment[]) { return clearedSum(p.pays) + vps.reduce((a, v) => a + v.alloc.filter((x) => x.purchaseId === p.id).reduce((b, x) => b + x.amount, 0), 0); }
 export function pPayStatus(p: Purchase, vps: VPayment[], prs: PReturn[] = []): string {
   if (p.status === 'cancelled') return 'Cancelled';
@@ -206,10 +207,10 @@ export function pPayStatus(p: Purchase, vps: VPayment[], prs: PReturn[] = []): s
 }
 export const pDue = (p: Purchase, vps: VPayment[], prs: PReturn[]) => pBilled(p) - pPaid(p, vps) - prs.filter((r) => r.purchaseId === p.id && !r.deleted).reduce((a, r) => a + r.total, 0);
 /** landed cost per smallest unit for each line: rate + freight share by value */
-export function landedPerBase(p: Pick<Purchase, 'lines' | 'freight'>, received = true): number[] {
+export function landedPerBase(p: Pick<Purchase, 'lines' | 'freight' | 'disc'>, received = true): number[] {
   const val = p.lines.map((l) => (received ? l.recv || l.qty : l.qty) * l.rate);
   const tot = val.reduce((a, b) => a + b, 0) || 1;
-  return p.lines.map((l, i) => { const q = (received ? l.recv || l.qty : l.qty) || 1; const share = p.freight * val[i] / tot; return (l.rate + share / q) / (l.factor || 1); });
+  return p.lines.map((l, i) => { const q = (received ? l.recv || l.qty : l.qty) || 1; const share = (p.freight - (p.disc || 0)) * val[i] / tot; return (l.rate + share / q) / (l.factor || 1); });
 }
 export function vendorBalance(v: Vendor, ps: Purchase[], vps: VPayment[], prs: PReturn[]) {
   let bal = v.opening || 0;

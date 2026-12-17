@@ -37,6 +37,10 @@ export interface Sale extends Base {
   /** Advanced sales order stages. Stock leaves at Pick. */
   stage?: { order?: StageMark; pick?: StageMark; note?: StageMark; delivered?: StageMark };
   orderNo?: string; rep?: string;
+  /** added to the bill total (total already includes them) */
+  delivery?: number; tax?: number;
+  /** money paid with this bill beyond its total, saved as a receipt against old bills */
+  extraReceipt?: string;
 }
 export interface Alloc { saleId: string; amount: number }
 export interface Receipt extends Base { no: string; date: number; customerId: string; pays: PayLine[]; alloc: Alloc[]; note: string; by: string }
@@ -52,6 +56,8 @@ export type PStatus = 'waiting' | 'ordered' | 'partial' | 'received' | 'cancelle
 export interface Purchase extends Base {
   no: string; date: number; vendorId: string; vendorBillNo: string; lines: PLine[]; freight: number; freightTo: 'vendor' | 'driver'; freightAccId: string;
   broughtBy: string; pays: PayLine[]; remarks: string; status: PStatus; kind: 'po' | 'bill'; locId: string; by: string; approvedBy?: string; cancelReason?: string;
+  /** vendor discount (lowers cost) and tax on the vendor bill */
+  disc?: number; tax?: number;
 }
 export interface VAlloc { purchaseId: string; amount: number }
 export interface VPayment extends Base { no: string; date: number; vendorId: string; pays: PayLine[]; alloc: VAlloc[]; note: string; by: string }

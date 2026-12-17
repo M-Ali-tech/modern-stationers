@@ -224,6 +224,7 @@ export function NewPurchase({ p }: { p: Record<string, string> }) {
   const d = useLiveQuery(loadAll, []);
   const [vendorId, setVendorId] = useState(p.vendor || ''); const [vq, setVq] = useState('');
   const [lines, setLines] = useState<PLine[]>([]);
+  const [pdisc, setPdisc] = useState(''); const [ptax, setPtax] = useState('');
   const [freight, setFreight] = useState(''); const [freightTo, setFreightTo] = useState<'vendor' | 'driver'>('vendor'); const [freightAcc, setFreightAcc] = useState('');
   const [broughtBy, setBroughtBy] = useState(''); const [vbn, setVbn] = useState(''); const [remarks, setRemarks] = useState('');
   const [pays, setPays] = useState<PayLine[]>([]); const [locId, setLocId] = useState(''); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
@@ -253,9 +254,10 @@ export function NewPurchase({ p }: { p: Record<string, string> }) {
   const v = d.vendors.find((x) => x.id === vendorId);
   const goods = lines.reduce((a, l) => a + l.qty * l.rate, 0);
   const fr = num(freight);
-  const vendorTotal = goods + (freightTo === 'vendor' ? fr : 0);
+  const vendorTotal = goods + (freightTo === 'vendor' ? fr : 0) + num(ptax) - num(pdisc);
   const paid = clearedSum(pays); const pending = pendingSum(pays); const prev = v ? vendorBalance(v, d.purchases, d.vpayments, d.preturns) : 0;
-  const landed = landedPerBase({ lines, freight: fr }, false);
+  const landed = landedPerBase({ lines, freight: fr, disc: num(pdisc) }, false);
+  const after = prev + vendorTotal - paid;
   const needApproval = vendorTotal > (settings.poLimit || 100000) && !can(user, 'approvePO');
   const vRes: PickItem[] = vq.trim() ? d.vendors.filter((x) => x.active && (x.name + ' ' + x.code + ' ' + x.phone + ' ' + x.contact).toLowerCase().includes(vq.trim().toLowerCase())).slice(0, 8)
     .map((x) => ({ key: x.id, label: x.name, sub: x.code + ' · ' + x.phone, right: (() => { const b = vendorBalance(x, d.purchases, d.vpayments, d.preturns); return b > 0 ? pkr(b) + ' payable' : ''; })() })) : [];
@@ -272,8 +274,19 @@ export function NewPurchase({ p }: { p: Record<string, string> }) {
     const rec: Purchase = {
       id: uid(), updatedAt: 0, no: await nextNo(asPO ? 'PO' : 'PB'), date: Date.now(), vendorId: v.id, vendorBillNo: vbn.trim(),
       lines: lines.map((l) => ({ ...l, recv: asPO ? 0 : l.qty })), freight: fr, freightTo, freightAccId: freightAcc, broughtBy: broughtBy.trim(),
-      pays: pays.filter((x) => x.amount > 0), remarks: remarks.trim(), status, kind: asPO ? 'po' : 'bill', locId, by: user.name,
+      pays: pays.filter((x) => x.amount > 0), remarks: remarks.trim(), status, kind: asPO ? 'po' : 'bill', locId, by: user.name, disc: num(pdisc) || undefined, tax: num(ptax) || undefined,
     };
+    // paying more than this bill: the extra goes to the vendor's older bills as a payment
+    const excess = !asPO ? clearedSum(rec.pays) - pOrderTotal(rec) : 0;
+    if (excess > 0.5) {
+      let left = pOrderTotal(rec); const onBill: PayLine[] = []; const rest: PayLine[] = [];
+      for (const x of rec.pays) { if (!x.cleared) { onBill.push(x); continue; } const a = Math.min(x.amount, Math.max(0, left)); if (a > 0) onBill.push({ ...x, amount: a }); if (x.amount - a > 0) rest.push({ ...x, amount: x.amount - a }); left -= a; }
+      const olds = d.purchases.filter((x) => x.vendorId === v.id && x.status !== 'cancelled').sort((a, b) => a.date - b.date).map((x) => ({ x, r: pDue(x, d.vpayments, d.preturns) })).filter((o) => o.r > 0.5);
+      let ex = excess; const alloc: { purchaseId: string; amount: number }[] = [];
+      for (const o of olds) { const a = Math.min(ex, o.r); if (a <= 0) break; alloc.push({ purchaseId: o.x.id, amount: a }); ex -= a; }
+      await put('vpayments', { id: uid(), updatedAt: 0, no: await nextNo('VP'), date: Date.now(), vendorId: v.id, pays: rest, alloc, note: 'Paid with purchase ' + rec.no, by: user.name });
+      rec.pays = onBill;
+    }
     await put('purchases', rec);
     if (!asPO) await receiveInto(rec, rec.lines.map((l) => l.qty), d, settings.costMethod || 'average', user);
     await log(user, asPO ? 'Purchase order made' : 'Purchase saved', rec.no + ' · ' + v.name + ' · ' + pkr(pOrderTotal(rec)) + (status === 'waiting' ? ' · waiting approval' : ''), rec.id, 'purchase');
@@ -297,7 +310,14 @@ export function NewPurchase({ p }: { p: Record<string, string> }) {
           <label className="so-f"><span>Purchaser</span><input className="inp" readOnly tabIndex={-1} value={user.name} /></label>
           <label className="so-f"><span>Location</span><select className="sel" tabIndex={-1} value={locId} onChange={(e) => setLoc(e.target.value)} aria-label="Receive into">{d.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
           <label className="so-f"><span>Vendor bill #</span><input className="inp" tabIndex={-1} value={vbn} onChange={(e) => setVbn(e.target.value)} placeholder="Their bill no." /></label>
-          {v && <div className="small" style={{ fontWeight: 600, color: prev > 0 ? 'var(--warn)' : 'var(--good)' }}>Previous balance: {prev > 0 ? pkr(prev) + ' payable' : prev < 0 ? pkr(-prev) + ' advance' : 'PKR 0'}{v.terms ? ' · ' + v.terms : ''}</div>}
+        </div>
+        <div className={'credit-box' + (!v ? ' off' : v.limit && after > v.limit ? ' bad' : '')}>
+          {!v ? <span className="small muted">Choose a vendor to see the account</span> : <>
+            <div className="row"><span className="k">Credit they give</span><b>{v.limit ? pkr(v.limit) : 'No limit'}</b></div>
+            <div className="row"><span>Previous payable</span><span>{pkr(prev)}</span></div>
+            <div className="row"><span>With this bill</span><span>{pkr(after)}</span></div>
+            {v.terms && <div className="row"><span>Terms</span><span>{v.terms}</span></div>}
+          </>}
         </div>
         <div className="so-box">
           <div className="row"><span className="k">{mode === 'advanced' ? 'Order #' : 'Bill #'}</span><strong className="mono">New</strong></div>
@@ -323,11 +343,21 @@ export function NewPurchase({ p }: { p: Record<string, string> }) {
             <Field label="Brought by"><input className="inp" tabIndex={-1} value={broughtBy} onChange={(e) => setBroughtBy(e.target.value)} placeholder="Driver, vehicle no." /></Field>
           </div>
           <Field label="Remarks"><textarea className="inp" tabIndex={-1} value={remarks} onChange={(e) => setRemarks(e.target.value)} /></Field>
+          <div className="mode-tabs top">
+          <button className={'mode-tab' + (mode === 'purchase' ? ' on' : '')} onClick={() => setMode('purchase')}>Purchase</button>
+          <button className={'mode-tab' + (mode === 'advanced' ? ' on' : '')} onClick={() => setMode('advanced')}>Advanced</button>
+          </div>
         </div>
         <div className="so-tot">
-          <div className="row small"><span className="grow">Goods ({lines.length})</span><span>{pkr(goods)}</span></div>
-          {fr > 0 && <div className="row small"><span className="grow">Freight {freightTo === 'vendor' ? '(on vendor bill)' : '(paid to driver)'}</span><span>{pkr(fr)}</span></div>}
-          <div className="row" style={{ borderTop: '1px solid var(--line)', paddingTop: 6 }}><strong className="grow">Vendor total</strong><strong style={{ fontSize: 22 }}>{pkr(vendorTotal)}</strong></div>
+          <div className="row small"><span className="grow">Goods ({lines.length} items)</span><span>{pkr(goods)}</span></div>
+          <div className="row small"><span className="grow">Discount</span><input className="inp r mini" tabIndex={-1} value={pdisc} onChange={(e) => setPdisc(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0" aria-label="Vendor discount" /></div>
+          <div className="row small"><span className="grow">Freight {freightTo === 'vendor' ? '(on bill)' : '(paid to driver)'}</span><span>{fr ? pkr(fr) : '–'}</span></div>
+          <div className="row small"><span className="grow">Tax</span><input className="inp r mini" tabIndex={-1} value={ptax} onChange={(e) => setPtax(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0" aria-label="Tax" /></div>
+          <div className="row sep"><strong className="grow">Today's bill</strong><strong className="big">{pkr(vendorTotal)}</strong></div>
+          {v && <div className="row small"><span className="grow">Previous payable</span><span>{pkr(prev)}</span></div>}
+          {v && <div className="row sep"><strong className="grow">Total due</strong><strong className="big" style={{ color: 'var(--warn)' }}>{pkr(prev + vendorTotal)}</strong></div>}
+        </div>
+        <div className="so-tot">
           {mode === 'purchase' && <div className="pay-box">
             {pays.map((x, i) => (
               <div key={i} className="pay-line">
@@ -343,12 +373,13 @@ export function NewPurchase({ p }: { p: Record<string, string> }) {
                   <input className="inp" type="date" style={{ width: 150 }} value={x.chequeDate} onChange={(e) => setPay(i, { chequeDate: e.target.value })} aria-label={'Cheque date ' + (i + 1)} /></div>}
               </div>
             ))}
-            <div className="row"><button type="button" tabIndex={-1} className="link" onClick={() => setPay(pays.length - 1, { amount: Math.max(0, vendorTotal - pays.slice(0, -1).reduce((a, y) => a + y.amount, 0)) })}>Full amount</button><span className="grow" />
+            <div className="row small" style={{ justifyContent: 'space-between' }}><button type="button" tabIndex={-1} className="link" onClick={() => setPay(pays.length - 1, { amount: Math.max(0, vendorTotal - pays.slice(0, -1).reduce((a, y) => a + y.amount, 0)) })}>Pay today's bill</button>
+              {v && prev > 0 && <button type="button" tabIndex={-1} className="link" onClick={() => setPay(pays.length - 1, { amount: Math.max(0, prev + vendorTotal - pays.slice(0, -1).reduce((a, y) => a + y.amount, 0)) })}>Pay total due</button>}
               <button type="button" tabIndex={-1} className="link" onClick={() => { setPays([...pays, emptyPay((acts.find((a) => a.kind !== 'cash') || acts[0]).id)]); setRefOpen({ ...refOpen, [pays.length]: true }); }}>+ Split</button></div>
             {pending > 0 && <div className="note warn">Cheque {pkr(pending)} is pending until cleared.</div>}
           </div>}
-          {mode === 'purchase' && <div className="row" style={{ fontWeight: 700, color: vendorTotal - paid > 0.5 ? 'var(--warn)' : 'var(--good)' }}><span className="grow">{vendorTotal - paid > 0.5 ? 'Balance (we owe)' : 'Fully paid'}</span><span style={{ fontSize: 22 }}>{pkr(Math.abs(vendorTotal - paid))}</span></div>}
-          {v && mode === 'purchase' && <div className="small" style={{ background: 'var(--warn-bg)', borderRadius: 8, padding: 8 }}><div className="row"><span className="grow">Previous balance</span><span>{pkr(prev)}</span></div><div className="row" style={{ fontWeight: 700 }}><span className="grow">New balance</span><span>{pkr(prev + vendorTotal - paid)}</span></div></div>}
+          {mode === 'purchase' && <div className="row" style={{ fontWeight: 700, color: (v ? after : vendorTotal - paid) > 0.5 ? 'var(--warn)' : 'var(--good)' }}><span className="grow">{(v ? after : vendorTotal - paid) > 0.5 ? 'Balance after payment (we owe)' : (v ? after : 0) < -0.5 ? 'Advance with vendor' : 'Account clear'}</span><span style={{ fontSize: 18 }}>{pkr(Math.abs(v ? after : vendorTotal - paid))}</span></div>}
+          {v && v.limit ? <div className={'small ' + (after > v.limit ? 'note bad' : 'muted')} style={{ margin: 0 }}>Credit they give: {pkr(v.limit)} · {after > v.limit ? 'over by ' + pkr(after - v.limit) : 'room ' + pkr(v.limit - after)}</div> : null}
           {mode === 'advanced' && needApproval && <div className="note warn">Above {pkr(settings.poLimit || 100000)}: the order needs Admin approval.</div>}
           {msg && <div className="note bad">{msg}</div>}
           <div className="so-actions">
@@ -358,16 +389,12 @@ export function NewPurchase({ p }: { p: Record<string, string> }) {
           </div>
         </div>
       </div>
-      <div className="card so-stages">
-        {mode === 'advanced' && (<>
+      {mode === 'advanced' && <div className="card so-stages">
+        {(<>
           <div className="stage-tabs">{PSTAGES.map((s, i) => <button key={s} className={'stage-tab' + (i === 0 ? ' on' : '')} disabled={i > 0} title={i > 0 ? 'Save the order first' : ''}><span className="dot todo" />{s}</button>)}</div>
           <div className="stage-body small">Write the order and save it. Then Approval, Receive (stock comes in), Bill, Pay and Return open on the saved order. No stock moves until goods are received.</div>
         </>)}
-        <div className="mode-tabs">
-          <button className={'mode-tab' + (mode === 'purchase' ? ' on' : '')} onClick={() => setMode('purchase')}>Purchase</button>
-          <button className={'mode-tab' + (mode === 'advanced' ? ' on' : '')} onClick={() => setMode('advanced')}>Advanced</button>
-        </div>
-      </div>
+      </div>}
     </div>
   );
 }

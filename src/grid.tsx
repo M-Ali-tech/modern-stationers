@@ -1,6 +1,6 @@
-import { useRef, useState, type ReactNode, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type KeyboardEvent, type RefObject } from 'react';
 import type { Item } from './db';
-import { fmt, num, pkr } from './logic';
+import { fmt, num } from './logic';
 import { Picker, ItemLink, type PickItem } from './ui';
 import { findItems, parseQtyPrefix } from './screens/NewSale';
 
@@ -55,9 +55,13 @@ export function LineGrid<L extends GridLine>({ lines, setLines, items, readOnly,
     setLines(ls); setQ(''); onQtyCommit?.(at >= 0 ? at : ls.length - 1, ls);
     setTimeout(() => newRef.current?.focus(), 20);
   };
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const n = useRef(lines.length);
+  useEffect(() => { if (lines.length > n.current && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; n.current = lines.length; }, [lines.length]);
   const ref = (r: number, c: Col) => (el: HTMLInputElement | HTMLSelectElement | null) => { cells.current[r + ':' + c] = el; };
   return (
     <div className="grid-wrap">
+      <div className="grid-scroll" ref={scrollRef}>
       <table className="tbl grid-tbl">
         <thead><tr><th style={{ width: 36 }}>#</th><th style={{ width: 120 }}>Item code</th><th>Description</th><th style={{ width: 110 }}>Unit</th><th className="r" style={{ width: 90 }}>Quantity</th><th className="r" style={{ width: 110 }}>Unit price</th>{withDisc && <th className="r" style={{ width: 130 }}>Discount</th>}<th className="r" style={{ width: 120 }}>Sub-total</th>{!readOnly && <th style={{ width: 40 }} />}</tr></thead>
         <tbody>
@@ -86,22 +90,22 @@ export function LineGrid<L extends GridLine>({ lines, setLines, items, readOnly,
               rowNote?.(i) ? <tr key={'n' + i}><td /><td colSpan={withDisc ? 8 : 7}>{rowNote(i)}</td></tr> : null,
             ];
           })}
-          {!readOnly && (
-            <tr className="new-row">
-              <td className="muted">✱</td>
-              <td colSpan={2}>
+        </tbody>
+      </table>
+      </div>
+      {!readOnly && (
+        <div className="new-row-bar">
+              <span className="muted">✱</span>
+              <div style={{ flex: '0 1 520px', minWidth: 260 }}>
                 <Picker inputRef={newRef} value={q} onChange={setQ} results={results} onPick={(k) => add(k)} ariaLabel="Add item: code, name or barcode"
                   placeholder="Item code, name or barcode · 5* = qty 5 · Tab on empty → payment"
                   onTabEmpty={() => { onTabOut(); return true; }} onUpEmpty={() => { if (lines.length) go(lines.length - 1, 'qty'); }}
                   onEnterEmpty={() => onTabOut()} />
                 {q.trim() && !results.length && <div className="small" style={{ color: 'var(--bad)' }}>No item found for “{pq.t}”.</div>}
-              </td>
-              <td colSpan={withDisc ? 6 : 5} className="small muted">↑ ↓ ← → move between cells · Enter in Qty = next item</td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-      {lines.length > 0 && <div className="small muted" style={{ padding: '4px 2px' }}>{lines.length} lines · {pkr(lines.reduce((a, l) => a + lineTotal(l), 0))}</div>}
+              </div>
+              <span className="small muted">↑ ↓ ← → move between cells · Enter in Qty = next item</span>
+        </div>
+      )}
     </div>
   );
 }

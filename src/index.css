@@ -237,3 +237,87 @@ input, select, textarea, button, [tabindex] { scroll-margin-top: 80px; scroll-ma
 .demo-logins { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
 .demo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .btn.demo { height: auto; min-height: 48px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding: 6px 10px; white-space: normal; text-align: left; }
+
+/* ===== Compact laptop / desktop size: more fits on one screen, less scrolling ===== */
+.dev-desktop { font-size: 13px; }
+.dev-desktop .page { max-width: 1500px; padding: 8px 12px 16px; gap: 8px; }
+.dev-desktop .card { padding: 8px 12px; gap: 6px; border-radius: 9px; }
+.dev-desktop .card h2 { font-size: 14px; }
+.dev-desktop .head h1 { font-size: 19px; }
+.dev-desktop .sub { font-size: 12.5px; }
+.dev-desktop .inp, .dev-desktop .sel, .dev-desktop textarea.inp { height: 30px; font-size: 13px; padding: 0 8px; border-radius: 6px; }
+.dev-desktop textarea.inp { height: auto; min-height: 56px; padding: 6px 8px; }
+.dev-desktop .inp.big { height: 40px; font-size: 16px; }
+.dev-desktop .lbl { font-size: 12px; gap: 3px; }
+.dev-desktop .btn { height: 30px; font-size: 13px; padding: 0 11px; border-radius: 6px; }
+.dev-desktop .btn.sm { height: 26px; font-size: 12px; padding: 0 8px; }
+.dev-desktop .btn.lg { height: 38px; font-size: 15px; }
+.dev-desktop .chip { height: 26px; font-size: 12px; padding: 0 10px; }
+.dev-desktop .row { gap: 8px; }
+.dev-desktop .grid2, .dev-desktop .grid3, .dev-desktop .grid4 { gap: 8px; }
+.dev-desktop table.tbl { font-size: 13px; }
+.dev-desktop .tbl th { padding: 5px 8px; font-size: 11px; }
+.dev-desktop .tbl td { padding: 4px 8px; }
+.dev-desktop .note { padding: 5px 8px; font-size: 12.5px; }
+.dev-desktop .stat { padding: 7px 10px; border-radius: 9px; }
+.dev-desktop .stat .k { font-size: 11px; }
+.dev-desktop .stat .v { font-size: 18px; }
+.dev-desktop .empty { padding: 10px; font-size: 13px; }
+.dev-desktop .topbar { padding: 5px 10px 0; gap: 8px; }
+.dev-desktop .navgrp { margin-bottom: 5px; }
+.dev-desktop .navgrp .logo { width: 32px; height: 32px; }
+.dev-desktop .arrow { width: 28px; height: 32px; font-size: 22px; }
+.dev-desktop .tab, .dev-desktop .tab .t { height: 32px; }
+.dev-desktop .tab { font-size: 12.5px; }
+.dev-desktop .statusbar { height: 24px; font-size: 11.5px; }
+.dev-desktop .leftmenu { top: 40px; }
+.dev-desktop .leftmenu button, .dev-desktop .lm-sub button { height: 30px; font-size: 13px; }
+/* sale / purchase screen */
+.dev-desktop .so { gap: 6px; }
+.dev-desktop .so-head { grid-template-columns: minmax(260px, 1.25fr) minmax(220px, 1fr) minmax(220px, 1fr) 190px; gap: 4px 14px; }
+.dev-desktop .so-col { gap: 4px; }
+.dev-desktop .so-f { grid-template-columns: 72px 1fr; gap: 6px; font-size: 12px; }
+.dev-desktop .so-f .inp, .dev-desktop .so-f .sel { height: 26px; }
+.dev-desktop .so-box { padding: 6px 9px; gap: 3px; font-size: 12.5px; }
+.dev-desktop .so-foot { grid-template-columns: minmax(0, 1fr) 300px 320px; gap: 12px; }
+.dev-desktop .so-foot textarea { min-height: 60px; }
+.dev-desktop .so-tot { gap: 3px; }
+.dev-desktop .so-tot .row { min-height: 24px; }
+.dev-desktop .grid-tbl td { padding: 2px 6px; }
+.dev-desktop .grid-tbl .cell { height: 24px; font-size: 13px; padding: 0 6px; }
+.dev-desktop .grid-tbl .new-row .inp { height: 26px; }
+.dev-desktop .stage-tab { height: 30px; font-size: 12.5px; padding: 0 12px; }
+.dev-desktop .stage-body { padding: 6px 12px; }
+.dev-desktop .mode-tab { height: 26px; }
+.so-tot .sep { border-top: 1px solid var(--line); padding-top: 3px; margin-top: 2px; }
+.so-tot .big { font-size: 17px; }
+.inp.mini, .sel.mini { width: 90px; height: 26px; flex: none; }
+.so-tot .row { flex-wrap: nowrap; }
+.paybox-wrap { border: 2px solid var(--accent); border-radius: 8px; background: var(--accent-soft); padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+.paybox-wrap .pay-box { border-top: 0; padding-top: 0; }
+.credit-box { border: 1px solid #BBF7D0; background: var(--good-bg); border-radius: 8px; padding: 6px 9px; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
+.credit-box .row { flex-wrap: nowrap; justify-content: space-between; }
+.credit-box .k { font-weight: 700; color: #475569; }
+.credit-box.bad { border-color: #FECACA; background: var(--bad-bg); color: var(--bad); }
+.credit-box.off { background: #F8FAFC; border-color: var(--line); justify-content: center; }
+.cbar { height: 5px; border-radius: 3px; background: #DCFCE7; overflow: hidden; }
+.cbar i { display: block; height: 100%; background: #16A34A; }
+.credit-box.bad .cbar { background: #FECACA; } .credit-box.bad .cbar i { background: #DC2626; }
+.link.ext::after { content: '↗'; font-size: 0.75em; margin-left: 2px; color: var(--mute); text-decoration: none; display: inline-block; }
+.grid-scroll { overflow-y: auto; border-radius: 10px; }
+.grid-scroll .grid-tbl thead th { position: sticky; top: 0; z-index: 2; }
+.new-row-bar { display: flex; align-items: center; gap: 10px; padding: 4px 8px; margin-top: 4px; background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 8px; }
+.new-row-bar .inp { height: 28px; }
+.dev-desktop .grid-scroll { max-height: max(150px, calc(100vh - 530px)); }
+.dev-desktop .so-head .so-f .inp[readonly] { height: 24px; }
+.mode-tabs.top { background: none; border: 0; padding: 0; margin-top: 4px; }
+.mode-tabs.top .mode-tab { border: 1px solid var(--line); border-radius: 6px; background: #E2E8F0; }
+.mode-tabs.top .mode-tab.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.grid-scroll { border: 1px solid var(--line); background: #fff; }
+.grid-scroll .grid-tbl { border: 0; border-radius: 0; }
+.grid-scroll .grid-tbl thead th { background: #F8FAFC; box-shadow: 0 1px 0 var(--line); }
+.dev-desktop .grid-scroll { max-height: max(150px, calc(100vh - 500px)); }
+.dev-desktop .grid-tbl .btn.sm { height: 22px; width: 22px; padding: 0; }
+.dev-desktop .grid-tbl .sel.cell, .dev-desktop .grid-tbl .inp.cell { height: 24px; }
+.dev-desktop .grid-scroll { max-height: max(150px, calc(100vh - 520px)); }
+.dev-desktop .so-foot textarea { min-height: 48px; }

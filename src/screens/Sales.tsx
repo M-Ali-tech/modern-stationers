@@ -59,7 +59,7 @@ export function SaleView({ p }: { p: Record<string, string> }) {
   }, [p.id]);
   useEffect(() => { if (d?.s) setTitle('Bill ' + d.s.no); }, [d?.s?.no]); // eslint-disable-line
   const [printed, setPrinted] = useState(false);
-  const data = d && d.s ? { sale: d.s, customer: d.c ?? null, accounts: d.accounts!, settings, prevBalance: d.c ? customerBalance(d.c, d.sales!.filter((x) => x.id !== d.s!.id && x.date <= d.s!.date), d.receipts!.filter((r) => r.date <= d.s!.date), d.sreturns!.filter((r) => r.date <= d.s!.date)) : null } : null;
+  const data = d && d.s ? { sale: d.s, customer: d.c ?? null, accounts: d.accounts!, settings, prevBalance: d.c ? customerBalance(d.c, d.sales!.filter((x) => x.id !== d.s!.id && x.date <= d.s!.date), d.receipts!.filter((r) => r.date <= d.s!.date && r.id !== d.s!.extraReceipt), d.sreturns!.filter((r) => r.date <= d.s!.date)) : null, extra: d.s.extraReceipt ? clearedSum(d.receipts!.find((r) => r.id === d.s!.extraReceipt)?.pays || []) : 0 } : null;
   useEffect(() => { if (p.print && data && !printed) { setPrinted(true); setTimeout(() => printBill(data, size), 300); } }, [data, p.print]); // eslint-disable-line
   if (!d) return <div className="page muted">Loading…</div>;
   if (!d.s || !data) return <div className="page"><div className="empty">Bill not found.</div></div>;

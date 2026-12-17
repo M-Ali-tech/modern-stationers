@@ -90,6 +90,9 @@ function Login({ onIn, company, device }: { onIn: (u: User) => void; company: st
 }
 
 interface Tab { id: number; s: Screen; title?: string; y?: number; back?: Screen[]; fwd?: Screen[] }
+const VIEWERS = new Set<string>(['ItemProfile', 'SaleView', 'PurchaseView', 'CustomerProfile', 'VendorProfile', 'ReceiptView', 'VPaymentView']);
+/** after saving one of these forms the result opens in the same tab */
+const FORMS = new Set<string>(['ItemForm', 'CustomerForm', 'VendorForm', 'NewPurchase', 'ReceivePayment', 'PayVendor', 'NewSalesReturn', 'NewPurchaseReturn', 'NewTransfer', 'NewWorkOrder', 'NewSale']);
 const loadTabs = (uid: string): Tab[] => { try { const t = JSON.parse(local.get('tabs.' + uid, '[]')) as Tab[]; return t.length ? t : [{ id: 1, s: { s: 'Home' } }]; } catch { return [{ id: 1, s: { s: 'Home' } }]; } };
 
 function Shell({ user, settings, device, logout }: { user: User; settings: Ctx['settings']; device: Device; logout: () => void }) {
@@ -131,7 +134,11 @@ function Shell({ user, settings, device, logout }: { user: User; settings: Ctx['
   const titleOf = (t: Tab) => t.title || TITLES[t.s.s];
   const makeCtx = (t: Tab): Ctx => ({
     user, settings, device, toast, logout,
-    open: (s) => { setTabs((ts) => ts.map((x) => (x.id === t.id ? go(x, s) : x))); setMenu(false); setNav0(false); setSheet(false); window.scrollTo(0, 0); },
+    open: (s) => {
+      // items, bills, orders, purchases, customers and vendors open in their own tab, so the work you are on stays open
+      if (VIEWERS.has(s.s) && !FORMS.has(t.s.s) && !s.p?.same) { const ex = tabs.find((x) => JSON.stringify(x.s) === JSON.stringify(s)); if (ex) { setCur(ex.id); setNav0(false); setMenu(false); } else openNew(s); return; }
+      setTabs((ts) => ts.map((x) => (x.id === t.id ? go(x, s) : x))); setMenu(false); setNav0(false); setSheet(false); window.scrollTo(0, 0);
+    },
     openNew, setTitle: (title) => setTabs((ts) => ts.map((x) => (x.id === t.id && x.title !== title ? { ...x, title } : x))),
   });
   const ctxs = useMemo(() => new Map<number, Ctx>(), []);
@@ -158,7 +165,7 @@ function Shell({ user, settings, device, logout }: { user: User; settings: Ctx['
                 <button className="lm-home" onMouseEnter={() => setFly('')} onClick={() => open({ s: co ? 'QuickSale' : 'Home' })}><Icon d={ICONS.home} /> {co ? 'Quick Sale' : 'Home'}</button>
                 {moduleGroups(user).map(([g, ic, links]) => { const ok = links.filter((l) => l[2]); if (!ok.length) return null; return (
                   <div key={g} className="lm-row" onMouseEnter={() => setFly(g)}>
-                    <button className={'lm-head' + (fly === g ? ' on' : '')} aria-expanded={fly === g} onClick={() => setFly(fly === g ? '' : g)}
+                    <button className={'lm-head' + (fly === g ? ' on' : '')} aria-expanded={fly === g} onClick={() => setFly(g)}
                       onKeyDown={(e) => { if (e.key === 'ArrowRight') { setFly(g); setTimeout(() => (document.querySelector('.lm-sub button') as HTMLButtonElement | null)?.focus(), 0); } }}>
                       <Icon d={ic} /><span className="grow">{g}</span><span className="lm-arrow">›</span></button>
                     {fly === g && (

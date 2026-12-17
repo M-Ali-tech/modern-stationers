@@ -122,12 +122,12 @@ export const ICONS = {
 
 // ---------- Links: any item or document number opens its own screen ----------
 export function ItemLink({ id, children }: { id: string; children: ReactNode }) {
-  const { open } = useApp();
-  return <button type="button" className="link" onClick={(e) => { e.stopPropagation(); open({ s: 'ItemProfile', p: { id } }); }}>{children}</button>;
+  const { openNew } = useApp();
+  return <button type="button" className="link ext" title="Opens in a new tab" onClick={(e) => { e.stopPropagation(); openNew({ s: 'ItemProfile', p: { id } }); }}>{children}</button>;
 }
 export type DocKind = 'item' | 'sale' | 'purchase' | 'receipt' | 'vpay' | 'customer' | 'vendor' | 'sreturn' | 'preturn' | 'transfer' | 'count' | 'wo';
 const DOC_SCREEN: Record<DocKind, ScreenName> = { item: 'ItemProfile', sale: 'SaleView', purchase: 'PurchaseView', receipt: 'ReceiptView', vpay: 'VPaymentView', customer: 'CustomerProfile', vendor: 'VendorProfile', sreturn: 'SalesReturns', preturn: 'PurchaseReturns', transfer: 'Transfers', count: 'StockCount', wo: 'WorkOrders' };
 export function DocLink({ kind, id, children }: { kind: DocKind; id: string; children: ReactNode }) {
-  const { open } = useApp();
-  return <button type="button" className="link" onClick={(e) => { e.stopPropagation(); open({ s: DOC_SCREEN[kind], p: { id } }); }}>{children}</button>;
+  const { openNew } = useApp();
+  return <button type="button" className="link ext" title="Opens in a new tab" onClick={(e) => { e.stopPropagation(); openNew({ s: DOC_SCREEN[kind], p: { id } }); }}>{children}</button>;
 }

@@ -23,12 +23,13 @@ export async function completeSale(s: Sale): Promise<void> {
   await log(s.by, 'Sale completed', s.no + ' · ' + pkr(s.total) + (s.kind === 'pos' ? ' · POS' : ''), s.id, 'sale');
 }
 
+const locked0 = (x?: Sale) => !!x && (x.status === 'done' || x.status === 'cancelled');
 const emptyPay = (accId: string): PayLine => ({ accId, amount: 0, ref: '', chequeDate: '', cleared: true });
 type Stage = 'Order' | 'Pick' | 'Delivery Note' | 'Delivered' | 'Invoice' | 'Return' | 'Restock';
 const STAGES: Stage[] = ['Order', 'Pick', 'Delivery Note', 'Delivered', 'Invoice', 'Return', 'Restock'];
 
 export default function NewSale({ p }: { p: Record<string, string> }) {
-  const { open, user, settings, toast, setTitle } = useApp();
+  const { open, openNew, user, settings, toast, setTitle } = useApp();
   const d = useLiveQuery(loadAll, []);
   const users = useLiveQuery(async () => (await db.users.toArray()).filter((u) => u.active && !u.deleted), []) as User[] | undefined;
   const [custId, setCustId] = useState<string | null>(p.customer || null);
@@ -37,6 +38,7 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
   const [lines, setLines] = useState<SaleLine[]>([]);
   const [billDisc, setBillDisc] = useState(''); const [billDiscType, setBillDiscType] = useState<'Rs' | '%'>('Rs');
   const [pays, setPays] = useState<PayLine[]>([]); const [refOpen, setRefOpen] = useState<Record<number, boolean>>({});
+  const [delivery, setDelivery] = useState(''); const [tax, setTax] = useState('');
   const [remarks, setRemarks] = useState(''); const [wName, setWName] = useState(''); const [wPhone, setWPhone] = useState('');
   const [locId, setLocIdRaw] = useState(''); const [rep, setRep] = useState(user.name); const [pricingSel, setPricingSel] = useState<'' | 'retail' | 'wholesale'>('');
   const [size, setSize] = useState<PrintSize>((local.get('printSize', 'A5') as PrintSize));
@@ -66,6 +68,7 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
       if (!s) return;
       setSaleId(s.id); setCustId(s.customerId); setWalkin(!s.customerId); setLines(s.lines);
       setBillDisc(s.billDisc ? String(s.billDisc) : ''); setBillDiscType(s.billDiscType); if (s.pays.length) setPays(s.pays);
+      setDelivery(s.delivery ? String(s.delivery) : ''); setTax(s.tax ? String(s.tax) : '');
       setRemarks(s.remarks); setWName(s.walkinName); setWPhone(s.walkinPhone); setLocIdRaw(s.locId); setRep(s.rep || s.by);
       if (s.status === 'order') { setMode('advanced'); setStage(s.stage?.delivered ? 'Invoice' : s.stage?.note ? 'Delivered' : s.stage?.pick ? 'Delivery Note' : 'Pick'); setDriver(s.stage?.note?.name || ''); }
       if (s.stage?.order && s.status === 'done') { setMode('advanced'); setStage('Invoice'); }
@@ -82,11 +85,14 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
   const cust = d?.customers.find((c) => c.id === custId) || null;
   const pricing: 'retail' | 'wholesale' = pricingSel || (cust ? cust.pricing : 'retail');
   const prev = d && cust ? customerBalance(cust, d.sales.filter((s) => s.id !== saleId), d.receipts, d.sreturns) : 0;
-  const tot = saleTotals(lines, num(billDisc), billDiscType);
+  const tot0 = saleTotals(lines, num(billDisc), billDiscType);
+  const tot = { ...tot0, total: tot0.total + num(delivery) + num(tax) };
   const paidNow = clearedSum(pays); const pending = pendingSum(pays);
-  const paid = saved?.status === 'done' && d ? billPaid(saved, d.receipts) : paidNow;
+  const extraR = saved?.extraReceipt ? d?.receipts.find((r) => r.id === saved.extraReceipt) : undefined;
+  const paid = saved?.status === 'done' && d ? billPaid(saved, d.receipts) + (extraR ? clearedSum(extraR.pays) : 0) : paidNow;
   const due = tot.total - paid;
-  const newBal = prev + Math.max(0, due);
+  const prevShown = locked0(saved) && extraR ? prev + clearedSum(extraR.pays) : prev;
+  const after = prevShown + tot.total - paid;
   const st = useMemo(() => { const m = new Map<string, number>(); for (const mv of d?.moves || []) if (mv.locId === locId) m.set(mv.itemId, (m.get(mv.itemId) || 0) + mv.qty); return m; }, [d, locId]);
   if (!d || !users) return <div className="page muted">Loading…</div>;
 
@@ -113,7 +119,7 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
   // checks
   const belowMin = lines.filter((l) => { const it = d.items.find((x) => x.id === l.itemId); const u = it?.units.find((x) => x.name === l.unit); return u && u.min > 0 && lineNet(l) / Math.max(l.qty, 0.0001) < u.min; });
   const short = lines.filter((l) => (st.get(l.itemId) || 0) < l.qty * l.factor);
-  const overLimit = !isQuote && !!cust && cust.limit > 0 && prev + due > cust.limit;
+  const overLimit = !isQuote && !!cust && cust.limit > 0 && after > cust.limit;
   const walkinCredit = walkin && due > 0.5 && !isQuote;
   const problems: string[] = [];
   if (!lines.length) problems.push('Add at least one item.');
@@ -127,7 +133,7 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
   const build = (status: Sale['status'], no: string, extra: Partial<Sale> = {}): Sale => ({
     ...(saved || {}), id: saleId || uid(), updatedAt: 0, no, date: saved && status !== 'done' ? saved.date : Date.now(),
     customerId: walkin ? null : custId, walkinName: walkin ? wName.trim() : '', walkinPhone: walkin ? wPhone.trim() : '',
-    lines, billDisc: num(billDisc), billDiscType, gross: tot.gross, total: tot.total, pays: pays.filter((x) => x.amount > 0), remarks: remarks.trim(),
+    lines, billDisc: num(billDisc), billDiscType, gross: tot.gross, total: tot.total, delivery: num(delivery) || undefined, tax: num(tax) || undefined, pays: pays.filter((x) => x.amount > 0), remarks: remarks.trim(),
     status, locId, by: saved?.by || user.name, rep, kind: 'sale', needsApproval: status === 'draft' && needApproval,
     ...(status === 'quote' ? { pays: [], validTill } : {}), ...(fromQuote && status === 'done' ? { quoteOf: fromQuote } : {}), ...extra,
   } as Sale);
@@ -138,7 +144,19 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
     if (needApproval) { setMsg('Over credit limit. Use "Send for approval": a Manager must complete it.'); return; }
     if (!picked && !(await brk.ask(breakNeeds(lines, d.items, d.moves, () => locId)))) return;
     setBusy(true);
-    const s = build('done', await nextNo('INV'), saved?.status === 'order' ? { orderNo: saved.no } : {});
+    let s = build('done', await nextNo('INV'), saved?.status === 'order' ? { orderNo: saved.no } : {});
+    // a customer paying more than today's bill: the extra clears old bills (oldest first) as a receipt
+    const excess = cust ? clearedSum(s.pays) - s.total : 0;
+    if (cust && excess > 0.5) {
+      let left = s.total; const onBill: PayLine[] = []; const rest: PayLine[] = [];
+      for (const x of s.pays) { if (!x.cleared) { onBill.push(x); continue; } const a = Math.min(x.amount, Math.max(0, left)); if (a > 0) onBill.push({ ...x, amount: a }); if (x.amount - a > 0) rest.push({ ...x, amount: x.amount - a }); left -= a; }
+      const open_ = d.sales.filter((x) => x.customerId === cust.id && x.status === 'done' && x.id !== s.id).sort((a, b) => a.date - b.date).map((x) => ({ x, r: x.total - billPaid(x, d.receipts) })).filter((o) => o.r > 0.5);
+      let ex = excess; const alloc: { saleId: string; amount: number }[] = [];
+      for (const o of open_) { const a = Math.min(ex, o.r); if (a <= 0) break; alloc.push({ saleId: o.x.id, amount: a }); ex -= a; }
+      const rid = uid();
+      await put('receipts', { id: rid, updatedAt: 0, no: await nextNo('RCP'), date: Date.now(), customerId: cust.id, pays: rest, alloc, note: 'Paid with bill ' + s.no, by: user.name });
+      s = { ...s, pays: onBill, extraReceipt: rid };
+    }
     await completeSale(s);
     if (fromQuote) { const q = await db.sales.get(fromQuote); if (q) await put('sales', { ...q, convertedTo: s.id }); }
     toast('Bill ' + s.no + ' saved · ' + (due <= 0.5 ? 'Paid' : 'Invoiced, balance ' + pkr(due))); setBusy(false); afterDone(s);
@@ -183,8 +201,8 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
     await put('sales', { ...saved, status: 'cancelled', cancelReason: 'Order cancelled · by ' + user.name }); await log(user, 'Order cancelled', saved.no, saved.id, 'sale'); toast('Order cancelled');
   };
   // ----- print -----
-  const prevForPrint = saved && cust ? customerBalance(cust, d.sales.filter((x) => x.id !== saved.id && x.date <= saved.date), d.receipts.filter((r) => r.date <= saved.date), d.sreturns.filter((r) => r.date <= saved.date)) : null;
-  const print = () => { if (!saved) return; printBill({ sale: saved, customer: cust, accounts: d.accounts, settings, prevBalance: prevForPrint }, size); };
+  const prevForPrint = saved && cust ? customerBalance(cust, d.sales.filter((x) => x.id !== saved.id && x.date <= saved.date), d.receipts.filter((r) => r.date <= saved.date && r.id !== saved.extraReceipt), d.sreturns.filter((r) => r.date <= saved.date)) : null;
+  const print = () => { if (!saved) return; printBill({ sale: saved, customer: cust, accounts: d.accounts, settings, prevBalance: prevForPrint, extra: extraR ? clearedSum(extraR.pays) : 0 }, size); };
   const party = cust ? cust.name : wName || 'Walk-in';
   const printPick = () => saved && printDoc({ title: 'Pick list', no: saved.no, date: Date.now(), settings, party, partyLines: ['From: ' + (d.locations.find((l) => l.id === locId)?.name || '')],
     cols: ['#', 'Code', 'Item', 'Unit', 'Qty', 'Shelf'], rows: lines.map((l, i) => { const it = d.items.find((x) => x.id === l.itemId); return [i + 1, it?.code || '', l.name, l.unit, l.qty, it?.shelf || '']; }) }, size);
@@ -217,8 +235,6 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
           )}
         </div>
       ))}
-      {!locked && <div className="row"><button type="button" tabIndex={-1} className="link" onClick={() => setPay(pays.length - 1, { amount: Math.max(0, tot.total - pays.slice(0, -1).reduce((a, y) => a + y.amount, 0)) })}>Full amount</button><span className="grow" />
-        <button type="button" tabIndex={-1} className="link" onClick={() => { setPays([...pays, emptyPay((acts.find((a) => a.kind !== 'cash') || acts[0]).id)]); setRefOpen({ ...refOpen, [pays.length]: true }); }}>+ Split</button></div>}
       {pending > 0 && <div className="note warn">Cheque {pkr(pending)} is pending. It is not counted as paid until cleared.</div>}
     </div>
   );
@@ -247,7 +263,15 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
           <label className="so-f"><span>Sales rep</span><select className="sel" tabIndex={-1} disabled={locked} value={rep} onChange={(e) => setRep(e.target.value)}>{[...new Set([rep, ...users.map((u) => u.name)])].map((n) => <option key={n}>{n}</option>)}</select></label>
           <label className="so-f"><span>Location</span><select className="sel" tabIndex={-1} disabled={linesLocked} value={locId} onChange={(e) => setLocId(e.target.value)}>{d.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
           <label className="so-f"><span>Price list</span><select className="sel" tabIndex={-1} disabled={linesLocked} value={pricing} onChange={(e) => { const pr = e.target.value as 'retail' | 'wholesale'; setPricingSel(pr); setLines(lines.map((l) => { const it = d.items.find((x) => x.id === l.itemId); return it ? { ...l, rate: priceFor(it, l.unit, pr) } : l; })); }}><option value="retail">Retail price</option><option value="wholesale">Wholesale price</option></select></label>
-          {cust && <div className="small" style={{ fontWeight: 600, color: prev > 0 ? 'var(--warn)' : 'var(--good)' }}>Previous balance: {prev > 0 ? pkr(prev) + ' due' : prev < 0 ? pkr(-prev) + ' advance' : 'PKR 0'}{cust.limit ? ' · limit ' + pkr(cust.limit) : ''}</div>}
+        </div>
+        <div className={'credit-box' + (!cust ? ' off' : overLimit ? ' bad' : '')}>
+          {!cust ? <span className="small muted">{walkin ? 'Walk-in: no credit account' : 'Choose a customer to see the credit limit'}</span> : <>
+            <div className="row"><span className="k">Credit limit</span><b>{cust.limit ? pkr(cust.limit) : 'No limit'}</b></div>
+            <div className="row"><span>Previous balance</span><span>{pkr(prevShown)}</span></div>
+            <div className="row"><span>With this bill</span><span>{pkr(after)}</span></div>
+            {cust.limit > 0 && <div className="cbar"><i style={{ width: Math.min(100, Math.max(0, after / cust.limit * 100)) + '%' }} /></div>}
+            {cust.limit > 0 && <div className="row" style={{ fontWeight: 700 }}><span>{overLimit ? 'Over limit by' : 'Can still give'}</span><span>{pkr(Math.abs(cust.limit - after))}</span></div>}
+          </>}
         </div>
         <div className="so-box">
           <div className="row"><span className="k">{isQuote ? 'Quote #' : saved?.status === 'order' ? 'Order #' : 'Bill #'}</span><strong className="mono">{saved ? saved.no : 'New'}</strong></div>
@@ -278,22 +302,37 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
         <div className="so-col">
           <Field label={'Remarks' + (walkinCredit ? ' (required)' : '')}><textarea className="inp" disabled={locked} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder={walkinCredit ? 'Who owes the money and when they will pay' : 'Note on the bill'} /></Field>
           {isQuote && <Field label="Valid till"><input className="inp" type="date" value={validTill} onChange={(e) => setValidTill(e.target.value)} /></Field>}
+          {!isQuote && <div className="mode-tabs top">
+            <button className={'mode-tab' + (mode === 'sales' ? ' on' : '')} disabled={saved?.status === 'order' || !!saved?.stage?.order} onClick={() => setMode('sales')}>Sales</button>
+            <button className={'mode-tab' + (mode === 'advanced' ? ' on' : '')} onClick={() => { setMode('advanced'); if (locked) setStage('Return'); }}>Advanced</button>
+          </div>}
         </div>
         <div className="so-tot">
-          <div className="row small"><span className="grow">Sub-total</span><span>{pkr(tot.gross)}</span></div>
-          <div className="row small"><span className="grow">Bill discount</span>
-            {locked ? <span>{tot.billDiscAmt ? '−' + pkr(tot.billDiscAmt) : '–'}</span> : <><input className="inp r" style={{ width: 90, height: 32 }} value={billDisc} onChange={(e) => setBillDisc(e.target.value)} placeholder="0" aria-label="Bill discount" tabIndex={-1} />
-              <select className="sel" style={{ width: 58, height: 32, padding: '0 4px' }} tabIndex={-1} value={billDiscType} onChange={(e) => setBillDiscType(e.target.value as 'Rs' | '%')} aria-label="Bill discount type"><option>Rs</option><option>%</option></select></>}</div>
-          <div className="row" style={{ borderTop: '1px solid var(--line)', paddingTop: 6 }}><strong className="grow">Total</strong><strong style={{ fontSize: 22 }}>{pkr(tot.total)}</strong></div>
-          {showPay && payBox}
-          {!isQuote && (showPay || locked) && <div className="row" style={{ fontWeight: 700, color: due > 0.5 ? 'var(--bad)' : 'var(--good)' }}><span className="grow">{due > 0.5 ? 'Balance' : due < -0.5 ? 'Change to give' : 'Fully paid'}</span><span style={{ fontSize: 22 }}>{pkr(Math.abs(due))}</span></div>}
-          {cust && !isQuote && showPay && !locked && (
-            <div className="small" style={{ background: due > 0.5 ? 'var(--warn-bg)' : 'var(--good-bg)', borderRadius: 8, padding: 8 }}>
-              <div className="row"><span className="grow">Previous balance</span><span>{pkr(prev)}</span></div>
-              <div className="row" style={{ fontWeight: 700 }}><span className="grow">New total balance</span><span>{pkr(newBal)}</span></div>
-              {overLimit && <div style={{ color: 'var(--bad)', fontWeight: 600 }}>Over credit limit{needApproval ? ' · needs Manager approval' : ''}</div>}
+          <div className="row small"><span className="grow">Sub-total ({lines.length} items)</span><span>{pkr(tot.gross)}</span></div>
+          <div className="row small"><span className="grow">Discount</span>
+            {locked ? <span>{tot.billDiscAmt ? '−' + pkr(tot.billDiscAmt) : '–'}</span> : <><input className="inp r mini" value={billDisc} onChange={(e) => setBillDisc(e.target.value)} placeholder="0" aria-label="Bill discount" tabIndex={-1} />
+              <select className="sel mini" style={{ width: 52 }} tabIndex={-1} value={billDiscType} onChange={(e) => setBillDiscType(e.target.value as 'Rs' | '%')} aria-label="Bill discount type"><option>Rs</option><option>%</option></select></>}</div>
+          <div className="row small"><span className="grow">Delivery charges</span>{locked ? <span>{num(delivery) ? pkr(num(delivery)) : '–'}</span> : <input className="inp r mini" value={delivery} onChange={(e) => setDelivery(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0" aria-label="Delivery charges" tabIndex={-1} />}</div>
+          <div className="row small"><span className="grow">Tax</span>{locked ? <span>{num(tax) ? pkr(num(tax)) : '–'}</span> : <input className="inp r mini" value={tax} onChange={(e) => setTax(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0" aria-label="Tax" tabIndex={-1} />}</div>
+          <div className="row sep"><strong className="grow">Today's bill</strong><strong className="big">{pkr(tot.total)}</strong></div>
+          {cust && !isQuote && <div className="row small"><span className="grow">Previous balance</span><span>{pkr(prevShown)}</span></div>}
+          {cust && !isQuote && <div className="row sep"><strong className="grow">Total due</strong><strong className="big" style={{ color: 'var(--warn)' }}>{pkr(prevShown + tot.total)}</strong></div>}
+        </div>
+        <div className="so-tot">
+          {showPay && (
+            <div className="paybox-wrap">
+              {payBox}
+              {!locked && <div className="row small" style={{ justifyContent: 'space-between' }}>
+                <button type="button" tabIndex={-1} className="link" onClick={() => setPay(pays.length - 1, { amount: Math.max(0, tot.total - pays.slice(0, -1).reduce((a, y) => a + y.amount, 0)) })}>Pay today's bill</button>
+                {cust && prevShown > 0 && <button type="button" tabIndex={-1} className="link" onClick={() => setPay(pays.length - 1, { amount: Math.max(0, prevShown + tot.total - pays.slice(0, -1).reduce((a, y) => a + y.amount, 0)) })}>Pay total due</button>}
+                <button type="button" tabIndex={-1} className="link" onClick={() => { setPays([...pays, emptyPay((acts.find((a) => a.kind !== 'cash') || acts[0]).id)]); setRefOpen({ ...refOpen, [pays.length]: true }); }}>+ Split</button>
+              </div>}
             </div>
           )}
+          {!isQuote && (showPay || locked) && (cust
+            ? <div className="row" style={{ fontWeight: 700, color: after > 0.5 ? 'var(--bad)' : 'var(--good)' }}><span className="grow">{after > 0.5 ? 'Balance after payment' : after < -0.5 ? 'Advance (in credit)' : 'Account clear'}</span><span style={{ fontSize: 18 }}>{pkr(Math.abs(after))}</span></div>
+            : <div className="row" style={{ fontWeight: 700, color: due > 0.5 ? 'var(--bad)' : 'var(--good)' }}><span className="grow">{due > 0.5 ? 'Balance' : due < -0.5 ? 'Change to give' : 'Fully paid'}</span><span style={{ fontSize: 18 }}>{pkr(Math.abs(due))}</span></div>)}
+          {overLimit && <div className="note bad" style={{ margin: 0 }}>Over credit limit by {pkr(after - cust!.limit)}{needApproval ? ' · a Manager must approve' : ''}</div>}
           {msg && <div className="note bad">{msg}</div>}
           <div className="so-actions">
             {locked ? (
@@ -303,7 +342,7 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
                 <div className="row">{(['A4', 'A5', '80mm'] as const).map((z) => <button key={z} tabIndex={-1} className={'chip' + (size === z ? ' on' : '')} onClick={() => { setSize(z); local.set('printSize', z); }}>{z}</button>)}</div>
                 <button ref={printRef} className="btn pri lg" onClick={print}>Print · {size}</button>
                 <div className="row">
-                  <button className="btn" onClick={() => open({ s: 'SaleView', p: { id: saved!.id } })}>Bill details</button>
+                  <button className="btn" onClick={() => openNew({ s: 'SaleView', p: { id: saved!.id } })}>Bill details</button>
                   {cust && due > 0.5 && can(user, 'receive') && <button className="btn" onClick={() => open({ s: 'ReceivePayment', p: { customer: cust.id } })}>Receive payment</button>}
                   <span className="grow" /><button className="btn good" onClick={() => open({ s: 'NewSale', p: { n: String(Date.now()) } })}>+ New</button>
                 </div>
@@ -322,9 +361,9 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
         </div>
       </div>
 
-      {!isQuote && (
+      {!isQuote && mode === 'advanced' && (
         <div className="card so-stages">
-          {mode === 'advanced' && (
+          {(
             <>
               <div className="stage-tabs" role="tablist">
                 {STAGES.map((s) => <button key={s} role="tab" aria-selected={stage === s} className={'stage-tab' + (stage === s ? ' on' : '')} onClick={() => setStage(s)}><span className={'dot ' + (stageDone[s] ? 'ok' : 'todo')} />{s}</button>)}
@@ -351,10 +390,6 @@ export default function NewSale({ p }: { p: Record<string, string> }) {
               </div>
             </>
           )}
-          <div className="mode-tabs">
-            <button className={'mode-tab' + (mode === 'sales' ? ' on' : '')} disabled={saved?.status === 'order' || !!saved?.stage?.order} onClick={() => setMode('sales')}>Sales</button>
-            <button className={'mode-tab' + (mode === 'advanced' ? ' on' : '')} onClick={() => { setMode('advanced'); if (locked) setStage('Return'); }}>Advanced</button>
-          </div>
         </div>
       )}
     </div>

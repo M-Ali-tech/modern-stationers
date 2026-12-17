@@ -149,3 +149,11 @@ npm run build    # dist/ folder banata hai
 - Har item naam/code aur har document number (bill, order, purchase, receipt, payment, return) jahan nazar aaye, click karne par wahi khulta hai.
 - Tab se jo khana screen se bahar ho, screen khud scroll ho jati hai. Menu dobara kholne par sirf headings.
 - **Sign-in screen par practice logins**: ek click se login (admin, manager, salesman, cashier, counter, store, purchaser, delivery; password = username + 123). Password badalte hi wo button hat jata hai.
+
+## Update – 17 Dec 2026 (3) · compact laptop screen
+- Laptop par chhota, kasa hua design: header, lines, total aur payment ek screen par. Lambi list ho to sirf lines ka hissa andar scroll hota hai (inFlow ki tarah).
+- Item, customer, vendor, bill, order, purchase, receipt aur payment ke links (↗) **naye tab** mein khulte hain. Agar wo pehle se khula ho to usi tab par chale jate hain.
+- Totals ki tarteeb: Sub-total → Discount → Delivery charges → Tax → Today's bill → Previous balance → Total due → **Paid (aakhir mein)** → Balance after payment. "Pay today's bill" / "Pay total due".
+- Bill se zyada payment purane bills mein lagti hai (receipt khud banti hai, oldest first). Purchase mein bhi isi tarah (vendor payment).
+- Sale header mein **credit limit dabba**: limit, purana balance, is bill ke baad, aur kitna aur de sakte hain. Had se upar: laal, aur Manager approval.
+- Purchase mein Discount (cost kam karta hai) aur Tax; header mein vendor ka khata.
