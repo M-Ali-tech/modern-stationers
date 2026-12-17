@@ -76,8 +76,9 @@ export const pendingSum = (pays: PayLine[]) => pays.reduce((a, p) => a + (p.clea
 export function billPaid(s: Sale, receipts: Receipt[]): number {
   return clearedSum(s.pays) + receipts.reduce((a, r) => a + r.alloc.filter((x) => x.saleId === s.id).reduce((b, x) => b + x.amount, 0), 0);
 }
-export function billStatus(s: Sale, receipts: Receipt[]): 'Paid' | 'Partly paid' | 'Unpaid' | 'Cancelled' | 'Draft' {
+export function billStatus(s: Sale, receipts: Receipt[]): 'Paid' | 'Partly paid' | 'Unpaid' | 'Cancelled' | 'Draft' | 'Open order' {
   if (s.status === 'cancelled') return 'Cancelled';
+  if (s.status === 'order') return 'Open order';
   if (s.status === 'draft') return 'Draft';
   const p = billPaid(s, receipts);
   if (p >= s.total - 0.5) return 'Paid';
@@ -174,8 +175,8 @@ export const priceFor = (it: Item, unitName: string, pricing: 'retail' | 'wholes
 
 // ---------- Document numbers ----------
 export const deviceCode = () => (local.get('device', 'A') || 'A').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) || 'A';
-const NO_TABLE: Record<string, string> = { RT: 'sales', DC: 'shifts', INV: 'sales', DRF: 'sales', QT: 'sales', RCP: 'receipts', PO: 'purchases', PB: 'purchases', VP: 'vpayments', PR: 'preturns', SR: 'sreturns', TR: 'transfers', SC: 'counts', WO: 'workorders', CB: 'cashtx' };
-export type NoPrefix = 'RT' | 'DC' | 'INV' | 'DRF' | 'QT' | 'RCP' | 'PO' | 'PB' | 'VP' | 'PR' | 'SR' | 'TR' | 'SC' | 'WO' | 'CB' | 'CUS' | 'ITM' | 'VEN';
+const NO_TABLE: Record<string, string> = { SO: 'sales', RT: 'sales', DC: 'shifts', INV: 'sales', DRF: 'sales', QT: 'sales', RCP: 'receipts', PO: 'purchases', PB: 'purchases', VP: 'vpayments', PR: 'preturns', SR: 'sreturns', TR: 'transfers', SC: 'counts', WO: 'workorders', CB: 'cashtx' };
+export type NoPrefix = 'SO' | 'RT' | 'DC' | 'INV' | 'DRF' | 'QT' | 'RCP' | 'PO' | 'PB' | 'VP' | 'PR' | 'SR' | 'TR' | 'SC' | 'WO' | 'CB' | 'CUS' | 'ITM' | 'VEN';
 export async function nextNo(prefix: NoPrefix): Promise<string> {
   const dev = deviceCode();
   if (prefix === 'CUS' || prefix === 'ITM' || prefix === 'VEN') {

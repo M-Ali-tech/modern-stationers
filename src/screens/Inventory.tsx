@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { put, putMany, uid, type Transfer, type TLine, type StockCount, type CLine, type WorkOrder, type Item, type Move } from '../db';
 import { pkr, fmt, num, dateText, can, nextNo, loadAll, stockMap, mixedQty, log } from '../logic';
-import { useApp, Head, Badge, Field, Picker, type PickItem } from '../ui';
+import { useApp, Head, Badge, Field, Picker, ItemLink, type PickItem } from '../ui';
 import { ItemAdder } from '../parts';
 import { printDoc } from '../print';
 
@@ -19,7 +19,7 @@ export function Transfers(_: { p: Record<string, string> }) {
       <Head title="Stock Transfers" sub="Stock moved between shop and godowns">{can(user, 'stock') && <button className="btn pri" onClick={() => open({ s: 'NewTransfer' })}>+ Transfer Stock</button>}</Head>
       {d.transfers.length === 0 ? <div className="empty">No transfers yet.</div> : (
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th>No.</th><th>Date</th><th>From</th><th>To</th><th>Items</th><th>By</th><th /></tr></thead><tbody>
-          {d.transfers.map((t) => <tr key={t.id}><td className="mono">{t.no}</td><td>{dateText(t.date)}</td><td>{ln(t.fromLoc)}</td><td>{ln(t.toLoc)}</td><td className="small">{t.lines.map((l) => l.name + ' ×' + l.qty + ' ' + l.unit).join(', ')}</td><td className="small">{t.by}</td>
+          {d.transfers.map((t) => <tr key={t.id}><td className="mono">{t.no}</td><td>{dateText(t.date)}</td><td>{ln(t.fromLoc)}</td><td>{ln(t.toLoc)}</td><td className="small">{t.lines.map((l, k) => <span key={k}>{k ? ', ' : ''}<ItemLink id={l.itemId}>{l.name}</ItemLink> ×{l.qty} {l.unit}</span>)}</td><td className="small">{t.by}</td>
             <td><button className="btn sm" onClick={() => printDoc({ title: 'Stock Transfer', no: t.no, date: t.date, settings, party: ln(t.fromLoc) + ' → ' + ln(t.toLoc), cols: ['Item', 'Unit', 'Qty'], rows: t.lines.map((l) => [l.name, l.unit, l.qty]), notes: [t.note].filter(Boolean) })}>Print</button></td></tr>)}
         </tbody></table></div>
       )}
@@ -108,7 +108,7 @@ export function StockCount({ p }: { p: Record<string, string> }) {
         <span className="small muted">Type what is on the shelf, in the smallest unit. Leave empty if not counted. Posting corrects stock to the counted number.</span>
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Item</th><th className="r">System now</th><th className="r">Counted (smallest)</th><th className="r">Difference</th></tr></thead><tbody>
           {lines.map((l) => { const it = d.items.find((x) => x.id === l.itemId); const sys = st.get(l.itemId) || 0; const diff = l.counted === null ? null : l.counted - sys; return (
-            <tr key={l.itemId}><td>{l.name}</td><td className="r">{it ? mixedQty(it, sys) : sys}<div className="small muted">{fmt(sys)}</div></td>
+            <tr key={l.itemId}><td><ItemLink id={l.itemId}>{l.name}</ItemLink></td><td className="r">{it ? mixedQty(it, sys) : sys}<div className="small muted">{fmt(sys)}</div></td>
               <td className="r">{sheet.status === 'posted' ? (l.counted ?? '–') : <input className="inp r" style={{ width: 100 }} aria-label={'Counted ' + l.name} value={counted[l.itemId] ?? ''} onChange={(e) => setCounted({ ...counted, [l.itemId]: e.target.value })} />}</td>
               <td className="r" style={{ fontWeight: 600, color: diff ? (diff < 0 ? 'var(--bad)' : 'var(--good)') : undefined }}>{diff === null ? '' : diff === 0 ? 'OK' : (diff > 0 ? '+' : '') + fmt(diff)}</td></tr>); })}
         </tbody></table></div>
@@ -197,7 +197,7 @@ export function BulkPrice(_: { p: Record<string, string> }) {
       </div></div>
       <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Item</th><th>Unit</th><th className="r">Retail now → new</th><th className="r">Wholesale now → new</th></tr></thead><tbody>
         {its.slice(0, 200).flatMap((it) => { const nu = newOf(it); return it.units.map((u, k) => (
-          <tr key={it.id + k}><td>{k === 0 ? it.name : ''}</td><td>{u.name}</td><td className="r">{fmt(u.retail)}{v ? <> → <b>{fmt(nu[k].retail)}</b></> : ''}</td><td className="r">{fmt(u.wholesale)}{v ? <> → <b>{fmt(nu[k].wholesale)}</b></> : ''}</td></tr>)); })}
+          <tr key={it.id + k}><td>{k === 0 ? <ItemLink id={it.id}>{it.name}</ItemLink> : ''}</td><td>{u.name}</td><td className="r">{fmt(u.retail)}{v ? <> → <b>{fmt(nu[k].retail)}</b></> : ''}</td><td className="r">{fmt(u.wholesale)}{v ? <> → <b>{fmt(nu[k].wholesale)}</b></> : ''}</td></tr>)); })}
       </tbody></table></div>
       <div className="row"><span className="grow small">{its.length} items will change{its.length > 200 ? ' (first 200 shown)' : ''}. Old bills keep their old prices.</span><button className="btn pri" disabled={!v || busy || !its.length} onClick={apply}>Apply to {its.length} items</button></div>
     </div>
@@ -214,7 +214,7 @@ export function WorkOrders(_: { p: Record<string, string> }) {
       <Head title="Work Orders" sub="Make one item from others (packing, sets, bundles)">{can(user, 'stock') && <button className="btn pri" onClick={() => open({ s: 'NewWorkOrder' })}>+ New Work Order</button>}</Head>
       {d.workorders.length === 0 ? <div className="empty">No work orders yet.</div> : (
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th>No.</th><th>Date</th><th>Made</th><th>Used</th><th>Location</th><th>By</th></tr></thead><tbody>
-          {d.workorders.map((w) => { const it = d.items.find((x) => x.id === w.outItemId); return <tr key={w.id}><td className="mono">{w.no}</td><td>{dateText(w.date)}</td><td><b>{w.outName}</b> × {it ? mixedQty(it, w.outQty) : w.outQty}</td><td className="small">{w.comps.map((c) => c.name + ' ×' + fmt(c.qty)).join(', ')}</td><td>{d.locations.find((l) => l.id === w.locId)?.name}</td><td className="small">{w.by}</td></tr>; })}
+          {d.workorders.map((w) => { const it = d.items.find((x) => x.id === w.outItemId); return <tr key={w.id}><td className="mono">{w.no}</td><td>{dateText(w.date)}</td><td><b><ItemLink id={w.outItemId}>{w.outName}</ItemLink></b> × {it ? mixedQty(it, w.outQty) : w.outQty}</td><td className="small">{w.comps.map((c, k) => <span key={k}>{k ? ', ' : ''}<ItemLink id={c.itemId}>{c.name}</ItemLink> ×{fmt(c.qty)}</span>)}</td><td>{d.locations.find((l) => l.id === w.locId)?.name}</td><td className="small">{w.by}</td></tr>; })}
         </tbody></table></div>)}
     </div>
   );

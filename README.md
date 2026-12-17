@@ -136,3 +136,16 @@ npm run build    # dist/ folder banata hai
 - **Retail counter**: role **Counter** (seedha Quick Sale), item setting "Counter stock / Wholesale stock", location **Retail Counter**, galla **Counter Galla**, din kholna aur **Day Close**, bill number **RT-**, udhaar (had Settings mein, us se zyada par Manager approval), report **Retail vs Wholesale**.
 - **Menu**: sirf headings; option sath wali side par khulte hain.
 - Practice data mein counter login: `counter` / `counter123`.
+
+## Update – 17 Dec 2026 (2) · inFlow-style Sale and Purchase screens
+
+- **New Sale / New Purchase** ab inFlow jaisi: upar Customer/Vendor (chunte hi Contact, Phone, Address khud), Sales rep / Purchaser, Location, Price list; daayein Bill #, Date, Status.
+- **Line grid**: code, naam ya barcode likh kar Enter/Tab → item aa jata hai aur cursor agli khali line par. `5*` = qty 5. Arrow keys se cells mein ghoomein. Har line par **#** aur **Item code** (screen aur print dono).
+- **Qty par click** → us location ka stock nazar aata hai. Loose kam ho to **usi line par** poochhta hai kitne packet kholne hain.
+- **Khali line par Tab** → Paid. Split aur TID/cheque chhupe; "+ Split" aur "⋯" se khulte hain.
+- **Complete** sirf save karta hai: poori raqam = **Paid**, warna **Invoiced** (balance customer/vendor ke khate mein). Bill khula rehta hai; **Tab → Print**. **+ New** se naya bill.
+- **Advanced** tab (isi screen par): Sale = Order → Pick (stock yahan nikalta hai) → Delivery Note (bina raqam) → Delivered → Invoice → Return → Restock. Purchase = Order → Approval → Receive → Bill → Pay → Return.
+- Location har user ki yaad rehti hai; zaroorat par dropdown se badlein.
+- Har item naam/code aur har document number (bill, order, purchase, receipt, payment, return) jahan nazar aaye, click karne par wahi khulta hai.
+- Tab se jo khana screen se bahar ho, screen khud scroll ho jati hai. Menu dobara kholne par sirf headings.
+- **Sign-in screen par practice logins**: ek click se login (admin, manager, salesman, cashier, counter, store, purchaser, delivery; password = username + 123). Password badalte hi wo button hat jata hai.

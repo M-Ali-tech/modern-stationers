@@ -49,6 +49,8 @@ export default function App() {
 function Login({ onIn, company, device }: { onIn: (u: User) => void; company: string; device: Device }) {
   const [u, setU] = useState(''); const [p, setP] = useState(''); const [err, setErr] = useState(''); const [show, setShow] = useState(false);
   const firstRun = useLiveQuery(async () => { const a = await db.users.where('username').equals('admin').first(); return !!a && a.pass === hashPass('admin', 'admin123'); }, []);
+  // practice logins: users whose password is still the demo one (username + 123)
+  const demos = useLiveQuery(async () => (await db.users.toArray()).filter((x) => !x.deleted && x.active && x.pass === hashPass(x.username, x.username + '123')).sort((a, b) => (a.username === 'admin' ? -1 : b.username === 'admin' ? 1 : a.name.localeCompare(b.name))), []);
   const go = async () => {
     const name = u.trim().toLowerCase();
     const found = (await db.users.where('username').equals(name).toArray()).find((x) => !x.deleted);
@@ -71,7 +73,15 @@ function Login({ onIn, company, device }: { onIn: (u: User) => void; company: st
           <label className="lbl">Password<div className="row" style={{ flexWrap: 'nowrap' }}><input className="inp" type={show ? 'text' : 'password'} autoComplete="current-password" value={p} onChange={(e) => setP(e.target.value)} /><button type="button" className="btn" onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button></div></label>
           {err && <div className="note bad">{err}</div>}
           <button className="btn pri lg" type="submit">Sign in</button>
-          {firstRun && <div className="note warn">First time: username <b>admin</b>, password <b>admin123</b>. Change it in My Account after signing in.</div>}
+          {!!demos?.length && (
+            <div className="demo-logins">
+              <span className="small muted">Practice logins · click to sign in</span>
+              <div className="demo-grid">
+                {demos.map((x) => <button key={x.id} type="button" className="btn demo" onClick={() => onIn(x)}><b>{x.name}</b><span className="small muted">{x.username} / {x.username}123 · {x.roles.join(' + ')}</span></button>)}
+              </div>
+              {firstRun && <span className="small muted">Change these passwords in Users & Roles before real use; a changed password hides it here.</span>}
+            </div>
+          )}
         </form>
       </div>
     </div>
@@ -91,6 +101,10 @@ function Shell({ user, settings, device, logout }: { user: User; settings: Ctx['
   const [toastMsg, setToastMsg] = useState('');
   const [sync, setSync] = useState<SyncStatus>({ state: 'local', last: 0, pending: 0, error: '' });
   useEffect(() => onStatus(setSync), []);
+  useEffect(() => { // keep the focused field on screen when moving with Tab
+    const f = (e: FocusEvent) => { const el = e.target as HTMLElement | null; if (el && el.scrollIntoView && el !== document.body) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
+    document.addEventListener('focusin', f); return () => document.removeEventListener('focusin', f);
+  }, []);
   const active = tabs.find((t) => t.id === cur) || tabs[0];
   useEffect(() => { local.set('tabs.' + user.id, JSON.stringify(tabs.map((t) => ({ id: t.id, s: t.s, title: t.title })))); local.set('curTab.' + user.id, String(active.id)); }, [tabs, active.id, user.id]);
   const toastT = useRef<number | undefined>(undefined);
@@ -133,7 +147,7 @@ function Shell({ user, settings, device, logout }: { user: User; settings: Ctx['
     <div className={'shell dev-' + device + (device !== 'desktop' ? ' has-bottombar' : '')}>
       <header className="topbar no-print">
         <div className="navgrp">
-          <button className="logo" onClick={() => { setNav0(!nav0); setMenu(false); }} aria-label="Menu" aria-expanded={nav0} title="Menu"><Icon d={ICONS.list} color="var(--accent)" /></button>
+          <button className="logo" onClick={() => { setNav0(!nav0); setFly(''); setMenu(false); }} aria-label="Menu" aria-expanded={nav0} title="Menu"><Icon d={ICONS.list} color="var(--accent)" /></button>
           <button className="arrow" onClick={goBack} disabled={!active.back?.length} aria-label="Back" title="Back (Alt+←)">‹</button>
           {!mob && <button className="arrow" onClick={goFwd} disabled={!active.fwd?.length} aria-label="Forward" title="Forward (Alt+→)">›</button>}
           {nav0 && (

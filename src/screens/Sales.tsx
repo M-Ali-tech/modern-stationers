@@ -17,7 +17,7 @@ export function Sales({ p }: { p: Record<string, string> }) {
   const rows = d.sales.filter((s) => s.status !== 'quote').filter((s) => {
     const stt = billStatus(s, d.receipts);
     if (onlyPos && s.kind !== 'pos') return false;
-    const okF = f === 'all' || (f === 'pos' && s.kind === 'pos') || (f === 'wholesale' && s.kind !== 'pos') || (f === 'draft' && s.status === 'draft') || (f === 'unpaid' && (stt === 'Unpaid' || stt === 'Partly paid'))
+    const okF = f === 'all' || (f === 'pos' && s.kind === 'pos') || (f === 'wholesale' && s.kind !== 'pos') || (f === 'draft' && s.status === 'draft') || (f === 'order' && s.status === 'order') || (f === 'unpaid' && (stt === 'Unpaid' || stt === 'Partly paid'))
       || (f === 'walkin' && !s.customerId && s.status === 'done' && stt !== 'Paid') || (f === 'cheque' && s.status === 'done' && s.pays.some((x) => !x.cleared)) || (f === 'cancelled' && s.status === 'cancelled');
     return okF && s.date >= from && (!t || (s.no + ' ' + name(s.customerId, s.walkinName) + ' ' + s.remarks).toLowerCase().includes(t));
   }).sort((a, b) => b.date - a.date);
@@ -28,7 +28,7 @@ export function Sales({ p }: { p: Record<string, string> }) {
       <div className="card">
         <input className="inp" placeholder="Search bill no., customer or remarks" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="row">
-          {(onlyPos ? [['pos', 'Counter bills'], ['unpaid', 'Udhaar']] : [['all', 'All'], ['wholesale', 'Wholesale'], ['pos', 'Retail counter'], ['unpaid', 'Unpaid'], ['draft', 'Drafts / approval'], ['walkin', 'Walk-in credit'], ['cheque', 'Cheques pending'], ['cancelled', 'Cancelled']]).map(([k, l]) => <button key={k} className={'chip' + (f === k ? ' on' : '')} onClick={() => setF(k)}>{l}</button>)}
+          {(onlyPos ? [['pos', 'Counter bills'], ['unpaid', 'Udhaar']] : [['all', 'All'], ['wholesale', 'Wholesale'], ['pos', 'Retail counter'], ['unpaid', 'Unpaid'], ['order', 'Open orders'], ['draft', 'Drafts / approval'], ['walkin', 'Walk-in credit'], ['cheque', 'Cheques pending'], ['cancelled', 'Cancelled']]).map(([k, l]) => <button key={k} className={'chip' + (f === k ? ' on' : '')} onClick={() => setF(k)}>{l}</button>)}
           <select className="sel" style={{ width: 140 }} value={range} onChange={(e) => setRange(e.target.value)} aria-label="Date range"><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="all">All time</option></select>
         </div>
       </div>
@@ -114,7 +114,7 @@ export function SaleView({ p }: { p: Record<string, string> }) {
           </div>}
           {s.status === 'done' && can(user, 'returns') && <button className="btn" onClick={() => open({ s: 'NewSalesReturn', p: { sale: s.id } })}>Return items</button>}
           {s.status === 'done' && can(user, 'cancelSale') && <button className="btn danger" onClick={() => setCancel(true)}>Cancel bill</button>}
-          {s.status === 'draft' && <button className="btn" onClick={() => open({ s: 'NewSale', p: { id: s.id } })}>Open draft</button>}
+          {(s.status === 'draft' || s.status === 'order' || s.status === 'done') && <button className="btn" onClick={() => open({ s: 'NewSale', p: { id: s.id } })}>{s.status === 'order' ? 'Open order (stages)' : s.status === 'done' ? 'Open in sales screen' : 'Open draft'}</button>}
           {s.status === 'draft' && s.needsApproval && can(user, 'overLimit') && <button className="btn good" onClick={async () => { const no = await nextNo(s.kind === 'pos' ? 'RT' : 'INV'); await completeSale({ ...s, no, date: Date.now() }); toast('Approved · ' + no); }}>Approve & complete</button>}
         </aside>
       </div>

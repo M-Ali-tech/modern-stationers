@@ -25,10 +25,10 @@ export function Bill({ sale: s, customer: c, accounts, settings, prevBalance, si
         {(c?.phone || s.walkinPhone) && <div>{c?.phone || s.walkinPhone}{c?.area ? ' · ' + c.area : ''}</div>}
       </div>
       <table>
-        <thead><tr style={{ borderBottom: '1px solid #000' }}>{!t80 && <th>#</th>}<th>Item</th><th className="r">Qty</th>{!t80 && <th>Unit</th>}<th className="r">Rate</th><th className="r">Amount</th></tr></thead>
+        <thead><tr style={{ borderBottom: '1px solid #000' }}>{!t80 && <th>#</th>}{!t80 && <th>Code</th>}<th>Item</th><th className="r">Qty</th>{!t80 && <th>Unit</th>}<th className="r">Rate</th><th className="r">Amount</th></tr></thead>
         <tbody>
           {s.lines.map((l, i) => (
-            <tr key={i}>{!t80 && <td>{i + 1}</td>}<td>{l.name}{l.disc ? <div style={{ fontSize: '0.85em' }}>disc. {l.discType === '%' ? l.disc + '%' : fmt(l.disc)}</div> : null}</td>
+            <tr key={i}>{!t80 && <td>{i + 1}</td>}{!t80 && <td>{l.code || ''}</td>}<td>{t80 && l.code ? <span style={{ fontSize: '0.85em' }}>{l.code} · </span> : null}{l.name}{l.disc ? <div style={{ fontSize: '0.85em' }}>disc. {l.discType === '%' ? l.disc + '%' : fmt(l.disc)}</div> : null}</td>
               <td className="r">{l.qty}{t80 ? ' ' + l.unit : ''}</td>{!t80 && <td>{l.unit}</td>}<td className="r">{fmt(l.rate)}</td><td className="r">{fmt(lineNet(l))}</td></tr>
           ))}
         </tbody>
@@ -98,6 +98,8 @@ export interface DocData {
   cols: string[]; rows: (string | number)[][]; totals?: [string, string][]; notes?: string[];
 }
 export function DocPrint({ d, size }: { d: DocData; size: PrintSize }) {
+  // a column is right-aligned when it holds numbers (not the # column)
+  const numCol = (j: number) => j > 0 && d.rows.length > 0 && d.rows.every((r) => r[j] === '' || typeof r[j] === 'number' || /^[−\-]?[\d,.]+%?$/.test(String(r[j])));
   const cls = size === 'A4' ? 'a4' : size === 'A5' ? 'a5' : 't80';
   return (
     <div className={'bill ' + cls}>
@@ -108,8 +110,8 @@ export function DocPrint({ d, size }: { d: DocData; size: PrintSize }) {
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>No. <b>{d.no}</b></span><span>{dateText(d.date)} {timeText(d.date)}</span></div>
       {d.party && <div style={{ margin: '6px 0', padding: '6px 8px', border: '1px solid #000', borderRadius: 4 }}><b>{d.party}</b>{(d.partyLines || []).map((l, i) => <div key={i}>{l}</div>)}</div>}
-      <table><thead><tr style={{ borderBottom: '1px solid #000' }}>{d.cols.map((c, i) => <th key={i} className={i > 1 ? 'r' : ''}>{c}</th>)}</tr></thead>
-        <tbody>{d.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={j > 1 ? 'r' : ''}>{c}</td>)}</tr>)}</tbody></table>
+      <table><thead><tr style={{ borderBottom: '1px solid #000' }}>{d.cols.map((c, i) => <th key={i} className={numCol(i) ? 'r' : ''}>{c}</th>)}</tr></thead>
+        <tbody>{d.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={numCol(j) ? 'r' : ''}>{c}</td>)}</tr>)}</tbody></table>
       {d.totals && <div style={{ borderTop: '1px solid #000', marginTop: 4, paddingTop: 4, marginLeft: size === '80mm' ? 0 : '45%' }}>{d.totals.map(([k, v], i) => <Row key={i} k={k} v={v} b={i === d.totals!.length - 1} />)}</div>}
       {(d.notes || []).map((n, i) => <div key={i} style={{ marginTop: 6 }}>{n}</div>)}
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 28 }}><span>Prepared by ____________</span><span>Received by ____________</span></div>

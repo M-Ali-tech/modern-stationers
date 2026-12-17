@@ -5,7 +5,7 @@ import {
   counterOnly, pkr, fmt, num, dateText, timeText, can, nextNo, loadAll, stockMap, log, billPaid, billStatus, customerBalance, clearedSum, lineNet,
   accountRows, accountBalance, vendorBalance, pDue, startOfDay,
 } from '../logic';
-import { useApp, Head, Badge, Field, Stat, Modal, Picker, Icon, ICONS, type PickItem, type ScreenName } from '../ui';
+import { useApp, Head, Badge, Field, Stat, Modal, Picker, Icon, ICONS, ItemLink, DocLink, type DocKind, type PickItem, type ScreenName } from '../ui';
 
 type All = Awaited<ReturnType<typeof loadAll>>;
 const NoPerm = () => <div className="page"><div className="note bad">You do not have permission for this screen.</div></div>;
@@ -62,7 +62,7 @@ export function SalesReturns(_: { p: Record<string, string> }) {
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th>No.</th><th>Date</th><th>Bill</th><th>Customer</th><th>Items</th><th className="r">Amount</th><th className="r">Refunded</th><th>Reason</th></tr></thead><tbody>
           {d.sreturns.map((r) => { const s = d.sales.find((x) => x.id === r.saleId); return (
             <tr key={r.id}><td className="mono">{r.no}</td><td>{dateText(r.date)}</td><td>{s ? <button className="link" onClick={() => open({ s: 'SaleView', p: { id: s.id } })}>{s.no}</button> : '–'}</td>
-              <td>{r.customerId ? d.customers.find((c) => c.id === r.customerId)?.name : 'Walk-in'}</td><td className="small">{r.lines.map((l) => l.name + ' ×' + l.qty).join(', ')}</td><td className="r">{pkr(r.total)}</td><td className="r">{pkr(r.refund)}</td><td className="small">{r.reason}</td></tr>); })}
+              <td>{r.customerId ? <DocLink kind="customer" id={r.customerId}>{d.customers.find((c) => c.id === r.customerId)?.name}</DocLink> : 'Walk-in'}</td><td className="small">{r.lines.map((l, k) => <span key={k}>{k ? ', ' : ''}<ItemLink id={l.itemId}>{l.name}</ItemLink> ×{l.qty}</span>)}</td><td className="r">{pkr(r.total)}</td><td className="r">{pkr(r.refund)}</td><td className="small">{r.reason}</td></tr>); })}
         </tbody></table></div>)}
     </div>
   );
@@ -107,7 +107,7 @@ export function NewSalesReturn({ p }: { p: Record<string, string> }) {
         : <Picker value={q} onChange={setQ} results={res} onPick={(k) => { setSaleId(k); setQ(''); }} placeholder="Bill no. or customer · ↑ ↓ Enter" ariaLabel="Bill" autoFocus />}</div>
       {s && <div className="cols">
         <div className="main-col"><div className="tbl-wrap"><table className="tbl"><thead><tr><th>Item</th><th>Unit</th><th className="r">Sold</th><th className="r">Can return</th><th className="r">Rate (after discounts)</th><th className="r">Return qty</th><th className="r">Amount</th></tr></thead><tbody>
-          {lines.map((x) => <tr key={x.i}><td>{x.l.name}</td><td>{x.l.unit}</td><td className="r">{x.l.qty}</td><td className="r">{x.max}</td><td className="r">{fmt(x.rate)}</td>
+          {lines.map((x) => <tr key={x.i}><td><ItemLink id={x.l.itemId}>{x.l.name}</ItemLink></td><td>{x.l.unit}</td><td className="r">{x.l.qty}</td><td className="r">{x.max}</td><td className="r">{fmt(x.rate)}</td>
             <td className="r"><input className="inp r" style={{ width: 80 }} aria-label={'Return ' + x.l.name} value={qty[x.i] || ''} disabled={x.max <= 0} onChange={(e) => setQty({ ...qty, [x.i]: e.target.value })} /></td><td className="r">{fmt(x.q * x.rate)}</td></tr>)}
         </tbody></table></div></div>
         <aside className="side-col"><div className="card">
@@ -333,7 +333,7 @@ export function ActivityLog(_: { p: Record<string, string> }) {
       <div className="card"><div className="row"><input className="inp grow" style={{ width: 'auto' }} placeholder="Search action or details" value={q} onChange={(e) => setQ(e.target.value)} /><select className="sel" style={{ width: 180 }} value={who} onChange={(e) => setWho(e.target.value)} aria-label="User"><option value="">All users</option>{users.map((u) => <option key={u}>{u}</option>)}</select></div></div>
       {rows.length === 0 ? <div className="empty">No activity yet.</div> : (
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th>When</th><th>User</th><th>Action</th><th>Details</th></tr></thead><tbody>
-          {rows.map((l) => <tr key={l.id}><td className="small">{dateText(l.date)} {timeText(l.date)}</td><td>{l.user}</td><td><Badge s={l.action} /></td><td className="small">{l.text}</td></tr>)}
+          {rows.map((l) => <tr key={l.id}><td className="small">{dateText(l.date)} {timeText(l.date)}</td><td>{l.user}</td><td><Badge s={l.action} /></td><td className="small">{l.ref && LOG_KIND[l.refKind] ? <DocLink kind={LOG_KIND[l.refKind]!} id={l.ref}>{l.text}</DocLink> : l.text}</td></tr>)}
         </tbody></table></div>)}
     </div>
   );
@@ -406,6 +406,7 @@ export function ImportExport(_: { p: Record<string, string> }) {
 }
 
 // ======================= All modules =======================
+const LOG_KIND: Record<string, DocKind | undefined> = { sale: 'sale', purchase: 'purchase', receipt: 'receipt', vpay: 'vpay', customer: 'customer', vendor: 'vendor', item: 'item' };
 export function moduleGroups(user: User) {
   const co = counterOnly(user);
   const groups: [string, string, [ScreenName, string, boolean, Record<string, string>?][]][] = [

@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, put, putMany, uid, type Vendor, type VendType, type Purchase, type PLine, type PayLine, type Move, type VPayment, type VAlloc, type PReturn, type RLine, type Item, type User } from '../db';
+import { db, put, putMany, uid, local, type Vendor, type VendType, type Purchase, type PLine, type PayLine, type Move, type VPayment, type VAlloc, type PReturn, type RLine, type Item, type User } from '../db';
 import {
-  pkr, fmt, num, dateText, can, nextNo, loadAll, clearedSum, pendingSum, stockMap, mixedQty, log,
+  pkr, fmt, num, dateText, can, nextNo, loadAll, clearedSum, pendingSum, stockMap, log, levelBuckets, levelText,
   pGoods, pBilled, pOrderTotal, pPaid, pPayStatus, pDue, landedPerBase, vendorBalance, vendorLedger,
 } from '../logic';
-import { useApp, Head, Badge, Field, Stat, Modal, Picker, type PickItem } from '../ui';
+import { useApp, Head, Badge, Field, Stat, Modal, Picker, DocLink, ItemLink, type PickItem } from '../ui';
+import { LineGrid } from '../grid';
 import { PayLinesEditor, ItemAdder, emptyPay } from '../parts';
 import { printDoc } from '../print';
 
@@ -159,16 +160,16 @@ const VTYPE_LABEL: Record<VendType, string> = { cash: 'Cash', credit: 'Credit', 
 /** Items bought from one vendor: last rate, total qty, last date */
 function VendorItems({ ps }: { ps: Purchase[] }) {
   const { open } = useApp();
-  const m = new Map<string, { id: string; name: string; unit: string; rate: number; qty: number; date: number; no: string }>();
+  const m = new Map<string, { id: string; name: string; unit: string; rate: number; qty: number; date: number; no: string; pid: string }>();
   ps.filter((x) => x.status !== 'cancelled').sort((a, b) => a.date - b.date).forEach((x) => x.lines.forEach((l) => {
-    const r = m.get(l.itemId) || { id: l.itemId, name: l.name, unit: l.unit, rate: 0, qty: 0, date: 0, no: '' };
-    r.qty += (x.kind === 'po' ? l.recv : l.qty) * l.factor; r.rate = l.rate; r.unit = l.unit; r.date = x.date; r.no = x.no; m.set(l.itemId, r);
+    const r = m.get(l.itemId) || { id: l.itemId, name: l.name, unit: l.unit, rate: 0, qty: 0, date: 0, no: '', pid: '' };
+    r.qty += (x.kind === 'po' ? l.recv : l.qty) * l.factor; r.rate = l.rate; r.unit = l.unit; r.date = x.date; r.no = x.no; r.pid = x.id; m.set(l.itemId, r);
   }));
   const rows = [...m.values()].sort((a, b) => b.date - a.date);
   if (!rows.length) return <div className="empty">No items bought from this vendor yet.</div>;
   return (
     <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Item</th><th className="r">Last rate</th><th>Unit</th><th className="r">Total received (base)</th><th>Last bought</th><th>Bill</th></tr></thead><tbody>
-      {rows.map((r) => <tr key={r.id} className="click" onClick={() => open({ s: 'ItemProfile', p: { id: r.id } })}><td><button className="link">{r.name}</button></td><td className="r">{pkr(r.rate)}</td><td>{r.unit}</td><td className="r">{fmt(r.qty)}</td><td>{dateText(r.date)}</td><td>{r.no}</td></tr>)}
+      {rows.map((r) => <tr key={r.id} className="click" onClick={() => open({ s: 'ItemProfile', p: { id: r.id } })}><td><button className="link">{r.name}</button></td><td className="r">{pkr(r.rate)}</td><td>{r.unit}</td><td className="r">{fmt(r.qty)}</td><td>{dateText(r.date)}</td><td><DocLink kind="purchase" id={r.pid}>{r.no}</DocLink></td></tr>)}
     </tbody></table></div>
   );
 }
@@ -200,7 +201,7 @@ function VPayTable({ rows, d }: { rows: VPayment[]; d: All }) {
         <tr key={x.id} className="click" onClick={() => open({ s: 'VPaymentView', p: { id: x.id } })}>
           <td><button className="link">{x.no}</button></td><td>{dateText(x.date)}</td><td>{d.vendors.find((v) => v.id === x.vendorId)?.name}</td>
           <td>{x.pays.map((y) => (d.accounts.find((a) => a.id === y.accId)?.name || '?') + (y.cleared ? '' : y.bounced ? ' (bounced)' : ' (pending)')).join(', ')}</td>
-          <td className="r">{pkr(x.pays.reduce((a, y) => a + y.amount, 0))}</td><td>{x.alloc.map((a) => d.purchases.find((p) => p.id === a.purchaseId)?.no).filter(Boolean).join(', ') || 'On account'}</td>
+          <td className="r">{pkr(x.pays.reduce((a, y) => a + y.amount, 0))}</td><td>{x.alloc.length ? x.alloc.map((a, k) => <span key={k}>{k ? ', ' : ''}<DocLink kind="purchase" id={a.purchaseId}>{d.purchases.find((p) => p.id === a.purchaseId)?.no}</DocLink></span>) : 'On account'}</td>
         </tr>
       ))}
     </tbody></table></div>
@@ -210,8 +211,8 @@ function PReturnTable({ rows, d }: { rows: PReturn[]; d: All }) {
   return (
     <div className="tbl-wrap"><table className="tbl"><thead><tr><th>No.</th><th>Date</th><th>Vendor</th><th>Against</th><th>Items</th><th className="r">Amount</th><th>Reason</th></tr></thead><tbody>
       {rows.map((x) => (
-        <tr key={x.id}><td className="mono">{x.no}</td><td>{dateText(x.date)}</td><td>{d.vendors.find((v) => v.id === x.vendorId)?.name}</td><td>{d.purchases.find((p) => p.id === x.purchaseId)?.no || '–'}</td>
-          <td className="small">{x.lines.map((l) => l.name + ' ×' + l.qty + ' ' + l.unit).join(', ')}</td><td className="r">{pkr(x.total)}</td><td className="small">{x.reason}</td></tr>
+        <tr key={x.id}><td className="mono">{x.no}</td><td>{dateText(x.date)}</td><td><DocLink kind="vendor" id={x.vendorId}>{d.vendors.find((v) => v.id === x.vendorId)?.name}</DocLink></td><td>{x.purchaseId ? <DocLink kind="purchase" id={x.purchaseId}>{d.purchases.find((p) => p.id === x.purchaseId)?.no}</DocLink> : '–'}</td>
+          <td className="small">{x.lines.map((l, k) => <span key={k}>{k ? ', ' : ''}<ItemLink id={l.itemId}>{l.name}</ItemLink> ×{l.qty} {l.unit}</span>)}</td><td className="r">{pkr(x.total)}</td><td className="small">{x.reason}</td></tr>
       ))}
     </tbody></table></div>
   );
@@ -226,12 +227,12 @@ export function NewPurchase({ p }: { p: Record<string, string> }) {
   const [freight, setFreight] = useState(''); const [freightTo, setFreightTo] = useState<'vendor' | 'driver'>('vendor'); const [freightAcc, setFreightAcc] = useState('');
   const [broughtBy, setBroughtBy] = useState(''); const [vbn, setVbn] = useState(''); const [remarks, setRemarks] = useState('');
   const [pays, setPays] = useState<PayLine[]>([]); const [locId, setLocId] = useState(''); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
-  const vRef = useRef<HTMLInputElement>(null); const iRef = useRef<HTMLInputElement>(null); const qtyRefs = useRef<Record<number, HTMLInputElement | null>>({});
+  const vRef = useRef<HTMLInputElement>(null); const iRef = useRef<HTMLInputElement>(null);
   const [prefilled, setPrefilled] = useState(false);
   useEffect(() => {
     if (!d) return;
-    if (!locId) setLocId(d.locations[0]?.id || '');
-    if (!pays.length && d.accounts.length) setPays([emptyPay(d.accounts[0].id)]);
+    if (!locId) { const mine = local.get('ploc.' + user.id); setLocId((d.locations.find((l) => l.id === mine) || d.locations.find((l) => l.isDefault) || d.locations[0])?.id || ''); }
+    if (!pays.length && d.accounts.length) setPays([emptyPay((d.accounts.find((a) => a.kind === 'cash' && a.id !== 'acc-counter') || d.accounts[0]).id)]);
     if (!freightAcc && d.accounts.length) setFreightAcc(d.accounts[0].id);
     if (p.items && !prefilled) {
       setPrefilled(true);
@@ -245,25 +246,23 @@ export function NewPurchase({ p }: { p: Record<string, string> }) {
     for (const x of d?.purchases || []) { const l = x.lines.find((y) => y.itemId === it.id && y.unit === unit); if (l) return l.rate; }
     return Math.round(it.cost * factor * 100) / 100;
   };
-  const st = useMemo(() => (d ? stockMap(d.moves) : new Map<string, number>()), [d]);
+  const [mode, setMode] = useState<'purchase' | 'advanced'>(p.mode === 'po' ? 'advanced' : 'purchase'); const [refOpen, setRefOpen] = useState<Record<number, boolean>>({});
+  const payRef = useRef<HTMLInputElement>(null);
   if (!d) return <div className="page muted">Loading…</div>;
   if (!can(user, 'purchase')) return <div className="page"><div className="note bad">You do not have permission to make purchases.</div></div>;
   const v = d.vendors.find((x) => x.id === vendorId);
   const goods = lines.reduce((a, l) => a + l.qty * l.rate, 0);
   const fr = num(freight);
   const vendorTotal = goods + (freightTo === 'vendor' ? fr : 0);
-  const paid = clearedSum(pays); const prev = v ? vendorBalance(v, d.purchases, d.vpayments, d.preturns) : 0;
+  const paid = clearedSum(pays); const pending = pendingSum(pays); const prev = v ? vendorBalance(v, d.purchases, d.vpayments, d.preturns) : 0;
   const landed = landedPerBase({ lines, freight: fr }, false);
   const needApproval = vendorTotal > (settings.poLimit || 100000) && !can(user, 'approvePO');
   const vRes: PickItem[] = vq.trim() ? d.vendors.filter((x) => x.active && (x.name + ' ' + x.code + ' ' + x.phone + ' ' + x.contact).toLowerCase().includes(vq.trim().toLowerCase())).slice(0, 8)
     .map((x) => ({ key: x.id, label: x.name, sub: x.code + ' · ' + x.phone, right: (() => { const b = vendorBalance(x, d.purchases, d.vpayments, d.preturns); return b > 0 ? pkr(b) + ' payable' : ''; })() })) : [];
-  const add = (it: Item, n: number, tab: boolean) => {
-    const u = it.units[0]; const at = lines.findIndex((l) => l.itemId === it.id && l.unit === u.name);
-    const ls = at >= 0 ? lines.map((l, j) => (j === at ? { ...l, qty: l.qty + n } : l)) : [...lines, { itemId: it.id, name: it.name, unit: u.name, factor: u.factor, qty: n, rate: lastRate(it, u.name, u.factor), recv: 0 }];
-    setLines(ls); const idx = at >= 0 ? at : ls.length - 1;
-    setTimeout(() => { if (tab) { qtyRefs.current[idx]?.focus(); qtyRefs.current[idx]?.select(); } else iRef.current?.focus(); }, 30);
-  };
-  const setLine = (i: number, x: Partial<PLine>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...x } : l)));
+  const setLoc = (id: string) => { setLocId(id); local.set('ploc.' + user.id, id); };
+  const acts = d.accounts.filter((a) => a.active);
+  const setPay = (i: number, patch: Partial<PayLine>) => setPays(pays.map((x, j) => (j === i ? { ...x, ...patch, cleared: (patch.chequeDate ?? x.chequeDate) ? false : true } : x)));
+  const stockText = (it: Item) => levelText(it, levelBuckets(it, d.moves, locId)) + ' · ' + (d.locations.find((l) => l.id === locId)?.name || '');
   const save = async (asPO: boolean) => {
     if (!v) { setMsg('Choose a vendor.'); return; }
     if (!lines.length || lines.some((l) => l.qty <= 0)) { setMsg('Add items with a quantity.'); return; }
@@ -278,72 +277,96 @@ export function NewPurchase({ p }: { p: Record<string, string> }) {
     await put('purchases', rec);
     if (!asPO) await receiveInto(rec, rec.lines.map((l) => l.qty), d, settings.costMethod || 'average', user);
     await log(user, asPO ? 'Purchase order made' : 'Purchase saved', rec.no + ' · ' + v.name + ' · ' + pkr(pOrderTotal(rec)) + (status === 'waiting' ? ' · waiting approval' : ''), rec.id, 'purchase');
-    toast(rec.no + (status === 'waiting' ? ' sent for approval' : ' saved')); open({ s: 'PurchaseView', p: { id: rec.id } });
+    toast(rec.no + (status === 'waiting' ? ' sent for approval' : ' saved')); open({ s: 'PurchaseView', p: { id: rec.id, done: '1' } });
   };
+  const PSTAGES = ['Order', 'Approval', 'Receive', 'Bill', 'Pay', 'Return'];
   return (
-    <div className="page">
-      <Head title="New Purchase" sub="Goods received now, or save as a purchase order">
-        <select className="sel" style={{ width: 160 }} value={locId} onChange={(e) => setLocId(e.target.value)} aria-label="Receive into">{d.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
-      </Head>
-      <div className="cols">
-        <div className="main-col">
-          <div className="card">
-            {v ? <div className="row"><div className="grow"><strong style={{ fontSize: 17 }}>{v.name}</strong> <span className="small muted">{v.code} · {v.phone}</span>
-              <div className="small" style={{ fontWeight: 600, color: prev > 0 ? 'var(--warn)' : 'var(--good)' }}>Previous balance: {prev > 0 ? pkr(prev) + ' payable' : prev < 0 ? pkr(-prev) + ' advance' : 'PKR 0'}</div></div>
-              <button className="btn sm" onClick={() => { setVendorId(''); setTimeout(() => vRef.current?.focus(), 30); }}>Change</button></div>
-              : <div className="row" style={{ alignItems: 'flex-start' }}><div className="grow"><Picker inputRef={vRef} value={vq} onChange={setVq} results={vRes} onPick={(k) => { setVendorId(k); setVq(''); setTimeout(() => iRef.current?.focus(), 30); }} placeholder="Vendor: name, code or phone · ↑ ↓ Enter" ariaLabel="Vendor" /></div>
-                <button className="btn ghost" onClick={() => open({ s: 'VendorForm', p: { back: 'purchase' } })}>+ New</button></div>}
+    <div className="page so">
+      <div className="card so-head">
+        <div className="so-col">
+          <label className="so-f"><span>Vendor *</span>
+            {v ? <div className="row" style={{ flexWrap: 'nowrap', gap: 6 }}><DocLink kind="vendor" id={v.id}><strong>{v.name}</strong></DocLink><span className="small muted">{v.code}</span><span className="grow" /><button className="btn sm" onClick={() => { setVendorId(''); setTimeout(() => vRef.current?.focus(), 30); }}>Change</button></div>
+              : <div className="row" style={{ flexWrap: 'nowrap', gap: 6 }}><div className="grow"><Picker inputRef={vRef} value={vq} onChange={setVq} results={vRes} onPick={(k) => { setVendorId(k); setVq(''); setTimeout(() => iRef.current?.focus(), 30); }} placeholder="Name, code or phone · Enter" ariaLabel="Vendor" /></div>
+                <button className="btn sm ghost" onClick={() => open({ s: 'VendorForm', p: { back: 'purchase' } })}>+ New</button></div>}
+          </label>
+          <label className="so-f"><span>Contact</span><input className="inp" readOnly tabIndex={-1} value={v?.contact || ''} /></label>
+          <label className="so-f"><span>Phone</span><input className="inp" readOnly tabIndex={-1} value={v?.phone || ''} /></label>
+          <label className="so-f"><span>Address</span><input className="inp" readOnly tabIndex={-1} value={v ? [v.address, v.city].filter(Boolean).join(', ') : ''} /></label>
+        </div>
+        <div className="so-col">
+          <label className="so-f"><span>Purchaser</span><input className="inp" readOnly tabIndex={-1} value={user.name} /></label>
+          <label className="so-f"><span>Location</span><select className="sel" tabIndex={-1} value={locId} onChange={(e) => setLoc(e.target.value)} aria-label="Receive into">{d.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+          <label className="so-f"><span>Vendor bill #</span><input className="inp" tabIndex={-1} value={vbn} onChange={(e) => setVbn(e.target.value)} placeholder="Their bill no." /></label>
+          {v && <div className="small" style={{ fontWeight: 600, color: prev > 0 ? 'var(--warn)' : 'var(--good)' }}>Previous balance: {prev > 0 ? pkr(prev) + ' payable' : prev < 0 ? pkr(-prev) + ' advance' : 'PKR 0'}{v.terms ? ' · ' + v.terms : ''}</div>}
+        </div>
+        <div className="so-box">
+          <div className="row"><span className="k">{mode === 'advanced' ? 'Order #' : 'Bill #'}</span><strong className="mono">New</strong></div>
+          <div className="row"><span className="k">Date</span><span>{dateText(Date.now())}</span></div>
+          <div className="row"><span className="k">Status</span><Badge s="New" /></div>
+        </div>
+      </div>
+      <div className="card">
+        <LineGrid lines={lines} setLines={(ls) => { setLines(ls); setMsg(''); }} items={d.items}
+          rateFor={(it, u, f) => lastRate(it, u, f)}
+          makeLine={(it, n) => ({ itemId: it.id, name: it.name, unit: it.units[0].name, factor: it.units[0].factor, qty: n, rate: lastRate(it, it.units[0].name, it.units[0].factor), recv: 0 })}
+          lineTotal={(l) => l.qty * l.rate} stockText={stockText} priceHint={(it) => 'last ' + pkr(lastRate(it, it.units[0].name, it.units[0].factor))}
+          rateWarn={(l, it) => { const last = it ? lastRate(it, l.unit, l.factor) : 0; return last > 0 && l.rate > last ? 'higher than last ' + fmt(last) : ''; }}
+          newRef={iRef} onTabOut={() => { if (mode === 'purchase') { payRef.current?.focus(); payRef.current?.select(); } else (document.querySelector('.so-actions button') as HTMLButtonElement | null)?.focus(); }} />
+        {can(user, 'seeCost') && fr > 0 && lines.length > 0 && <div className="small muted">Landed cost per smallest unit (with freight): {lines.map((l, i) => l.name + ' ' + fmt(Math.round(landed[i] * 100) / 100)).join(' · ')}</div>}
+      </div>
+      <div className="card so-foot">
+        <div className="so-col">
+          <div className="grid2">
+            <Field label="Freight for the whole bill (PKR)" hint="Split over items by value, added to their cost"><input className="inp r" tabIndex={-1} value={freight} onChange={(e) => setFreight(e.target.value)} placeholder="0" /></Field>
+            <Field label="Freight paid to"><select className="sel" tabIndex={-1} value={freightTo} onChange={(e) => setFreightTo(e.target.value as 'vendor' | 'driver')}><option value="vendor">Included in vendor bill</option><option value="driver">Driver / transporter – paid now</option></select></Field>
+            {freightTo === 'driver' && <Field label="Driver paid from"><select className="sel" tabIndex={-1} value={freightAcc} onChange={(e) => setFreightAcc(e.target.value)}>{d.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>}
+            <Field label="Brought by"><input className="inp" tabIndex={-1} value={broughtBy} onChange={(e) => setBroughtBy(e.target.value)} placeholder="Driver, vehicle no." /></Field>
           </div>
-          <div className="card">
-            <ItemAdder items={d.items} inputRef={iRef} stock={st} onAdd={add} priceOf={(it) => 'last ' + pkr(lastRate(it, it.units[0].name, it.units[0].factor))} />
-            {lines.length === 0 ? <div className="empty">Add the items you are buying.</div> : (
-              <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Item</th><th>Unit</th><th className="r">Qty</th><th className="r">Purchase rate</th><th className="r">Amount</th>{can(user, 'seeCost') && <th className="r">Landed / smallest</th>}<th /></tr></thead><tbody>
-                {lines.map((l, i) => {
-                  const it = d.items.find((x) => x.id === l.itemId); const last = it ? lastRate(it, l.unit, l.factor) : 0;
-                  return (
-                    <tr key={i}>
-                      <td><strong>{l.name}</strong><div className="small muted">Stock {it ? mixedQty(it, st.get(it.id) || 0) : ''}</div></td>
-                      <td><select className="sel" style={{ width: 100 }} value={l.unit} aria-label="Unit" onChange={(e) => { const u = it!.units.find((x) => x.name === e.target.value)!; setLine(i, { unit: u.name, factor: u.factor, rate: lastRate(it!, u.name, u.factor) }); }}>{it?.units.map((u) => <option key={u.name}>{u.name}</option>)}</select></td>
-                      <td className="r"><input ref={(el) => { qtyRefs.current[i] = el; }} className="inp r" style={{ width: 76, fontWeight: 700 }} value={String(l.qty)} aria-label="Quantity" onChange={(e) => setLine(i, { qty: num(e.target.value) })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); iRef.current?.focus(); } }} /></td>
-                      <td className="r"><input className="inp r" style={{ width: 100, borderColor: last && l.rate > last ? 'var(--warn)' : undefined }} value={String(l.rate)} aria-label="Purchase rate" onChange={(e) => setLine(i, { rate: num(e.target.value) })} title={last ? 'Last rate ' + fmt(last) : ''} />{last > 0 && l.rate > last && <div className="small" style={{ color: 'var(--warn)' }}>higher than last {fmt(last)}</div>}</td>
-                      <td className="r" style={{ fontWeight: 700 }}>{fmt(l.qty * l.rate)}</td>
-                      {can(user, 'seeCost') && <td className="r small">{fmt(Math.round(landed[i] * 100) / 100)}{fr > 0 && <div className="muted">+ freight</div>}</td>}
-                      <td><button className="btn danger sm" onClick={() => setLines(lines.filter((_, j) => j !== i))} aria-label="Remove line">×</button></td>
-                    </tr>
-                  );
-                })}
-              </tbody></table></div>
-            )}
-          </div>
-          <div className="card"><h2>Freight</h2>
-            <span className="small muted">One amount for the whole bill. It is split over the items by value and added to their cost (landed cost).</span>
-            <div className="grid2">
-              <Field label="Total freight (PKR)"><input className="inp r" value={freight} onChange={(e) => setFreight(e.target.value)} placeholder="0" /></Field>
-              <Field label="Freight paid to"><select className="sel" value={freightTo} onChange={(e) => setFreightTo(e.target.value as 'vendor' | 'driver')}><option value="vendor">Included in vendor bill</option><option value="driver">Driver / transporter – paid now</option></select></Field>
-              {freightTo === 'driver' && <Field label="Driver paid from"><select className="sel" value={freightAcc} onChange={(e) => setFreightAcc(e.target.value)}>{d.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>}
-              <Field label="Brought by"><input className="inp" value={broughtBy} onChange={(e) => setBroughtBy(e.target.value)} placeholder="Driver, vehicle no." /></Field>
-              <Field label="Vendor's bill no."><input className="inp" value={vbn} onChange={(e) => setVbn(e.target.value)} /></Field>
-            </div>
+          <Field label="Remarks"><textarea className="inp" tabIndex={-1} value={remarks} onChange={(e) => setRemarks(e.target.value)} /></Field>
+        </div>
+        <div className="so-tot">
+          <div className="row small"><span className="grow">Goods ({lines.length})</span><span>{pkr(goods)}</span></div>
+          {fr > 0 && <div className="row small"><span className="grow">Freight {freightTo === 'vendor' ? '(on vendor bill)' : '(paid to driver)'}</span><span>{pkr(fr)}</span></div>}
+          <div className="row" style={{ borderTop: '1px solid var(--line)', paddingTop: 6 }}><strong className="grow">Vendor total</strong><strong style={{ fontSize: 22 }}>{pkr(vendorTotal)}</strong></div>
+          {mode === 'purchase' && <div className="pay-box">
+            {pays.map((x, i) => (
+              <div key={i} className="pay-line">
+                <div className="row" style={{ flexWrap: 'nowrap', gap: 6 }}>
+                  <span className="small" style={{ width: 44, fontWeight: 600 }}>{i === 0 ? 'Paid' : 'Split'}</span>
+                  <select className="sel" value={x.accId} onChange={(e) => setPay(i, { accId: e.target.value })} aria-label={'Account ' + (i + 1)}>{acts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+                  <input ref={i === 0 ? payRef : undefined} className="inp r" style={{ width: 120, fontWeight: 700 }} value={x.amount ? String(x.amount) : ''} onChange={(e) => setPay(i, { amount: num(e.target.value) })} placeholder="0" aria-label={'Amount ' + (i + 1)} />
+                  <button type="button" tabIndex={-1} className="btn sm ghost" title="TID / cheque no. / cheque date" aria-label={'Show TID or cheque for payment ' + (i + 1)} onClick={() => setRefOpen({ ...refOpen, [i]: !refOpen[i] })}>{refOpen[i] ? '▾' : '⋯'}</button>
+                  {i > 0 && <button type="button" tabIndex={-1} className="btn danger sm" onClick={() => setPays(pays.filter((_, j) => j !== i))} aria-label={'Remove payment ' + (i + 1)}>×</button>}
+                </div>
+                {refOpen[i] && <div className="row" style={{ flexWrap: 'nowrap', gap: 6, paddingLeft: 50 }}>
+                  <input className="inp" value={x.ref} onChange={(e) => setPay(i, { ref: e.target.value })} placeholder="TID / cheque no." aria-label={'Reference ' + (i + 1)} />
+                  <input className="inp" type="date" style={{ width: 150 }} value={x.chequeDate} onChange={(e) => setPay(i, { chequeDate: e.target.value })} aria-label={'Cheque date ' + (i + 1)} /></div>}
+              </div>
+            ))}
+            <div className="row"><button type="button" tabIndex={-1} className="link" onClick={() => setPay(pays.length - 1, { amount: Math.max(0, vendorTotal - pays.slice(0, -1).reduce((a, y) => a + y.amount, 0)) })}>Full amount</button><span className="grow" />
+              <button type="button" tabIndex={-1} className="link" onClick={() => { setPays([...pays, emptyPay((acts.find((a) => a.kind !== 'cash') || acts[0]).id)]); setRefOpen({ ...refOpen, [pays.length]: true }); }}>+ Split</button></div>
+            {pending > 0 && <div className="note warn">Cheque {pkr(pending)} is pending until cleared.</div>}
+          </div>}
+          {mode === 'purchase' && <div className="row" style={{ fontWeight: 700, color: vendorTotal - paid > 0.5 ? 'var(--warn)' : 'var(--good)' }}><span className="grow">{vendorTotal - paid > 0.5 ? 'Balance (we owe)' : 'Fully paid'}</span><span style={{ fontSize: 22 }}>{pkr(Math.abs(vendorTotal - paid))}</span></div>}
+          {v && mode === 'purchase' && <div className="small" style={{ background: 'var(--warn-bg)', borderRadius: 8, padding: 8 }}><div className="row"><span className="grow">Previous balance</span><span>{pkr(prev)}</span></div><div className="row" style={{ fontWeight: 700 }}><span className="grow">New balance</span><span>{pkr(prev + vendorTotal - paid)}</span></div></div>}
+          {mode === 'advanced' && needApproval && <div className="note warn">Above {pkr(settings.poLimit || 100000)}: the order needs Admin approval.</div>}
+          {msg && <div className="note bad">{msg}</div>}
+          <div className="so-actions">
+            {mode === 'purchase'
+              ? <button className="btn good lg" disabled={busy} onClick={() => save(false)}>Goods received · Complete</button>
+              : <button className="btn pri lg" disabled={busy} onClick={() => save(true)}>{needApproval ? 'Save order · send for approval' : 'Save purchase order'}</button>}
           </div>
         </div>
-        <aside className="side-col">
-          <div className="card">
-            <div className="row small"><span className="grow">Goods ({lines.length})</span><span>{pkr(goods)}</span></div>
-            {fr > 0 && <div className="row small"><span className="grow">Freight {freightTo === 'vendor' ? '(on vendor bill)' : '(paid to driver)'}</span><span>{pkr(fr)}</span></div>}
-            <div className="row" style={{ borderTop: '1px solid var(--line)', paddingTop: 8 }}><strong className="grow">Vendor total</strong><strong style={{ fontSize: 24 }}>{pkr(vendorTotal)}</strong></div>
-            <PayLinesEditor pays={pays} setPays={setPays} accounts={d.accounts} total={vendorTotal} label="Paid to vendor now" />
-            <div className="row" style={{ fontWeight: 700, color: vendorTotal - paid > 0.5 ? 'var(--warn)' : 'var(--good)' }}><span className="grow">{vendorTotal - paid > 0.5 ? 'Still to pay' : 'Fully paid'}</span><span style={{ fontSize: 20 }}>{pkr(Math.abs(vendorTotal - paid))}</span></div>
-            {v && <div style={{ background: 'var(--warn-bg)', borderRadius: 8, padding: 10 }}>
-              <div className="row small"><span className="grow">Previous balance</span><span>{pkr(prev)}</span></div>
-              <div className="row" style={{ fontWeight: 700 }}><span className="grow">New balance (after goods received)</span><span>{pkr(prev + vendorTotal - paid)}</span></div></div>}
-            <Field label="Remarks"><textarea className="inp" value={remarks} onChange={(e) => setRemarks(e.target.value)} /></Field>
-            {needApproval && <div className="note warn">Above {pkr(settings.poLimit || 100000)}: a purchase order needs Admin approval.</div>}
-            {msg && <div className="note bad">{msg}</div>}
-            <button className="btn good lg" disabled={busy} onClick={() => save(false)}>Goods received · Save</button>
-            <button className="btn" disabled={busy} onClick={() => save(true)}>{needApproval ? 'Save as PO · send for approval' : 'Save as Purchase Order'}</button>
-            <span className="small muted">A purchase order adds no stock until goods are received. Money paid with it is an advance.</span>
-          </div>
-        </aside>
+      </div>
+      <div className="card so-stages">
+        {mode === 'advanced' && (<>
+          <div className="stage-tabs">{PSTAGES.map((s, i) => <button key={s} className={'stage-tab' + (i === 0 ? ' on' : '')} disabled={i > 0} title={i > 0 ? 'Save the order first' : ''}><span className="dot todo" />{s}</button>)}</div>
+          <div className="stage-body small">Write the order and save it. Then Approval, Receive (stock comes in), Bill, Pay and Return open on the saved order. No stock moves until goods are received.</div>
+        </>)}
+        <div className="mode-tabs">
+          <button className={'mode-tab' + (mode === 'purchase' ? ' on' : '')} onClick={() => setMode('purchase')}>Purchase</button>
+          <button className={'mode-tab' + (mode === 'advanced' ? ' on' : '')} onClick={() => setMode('advanced')}>Advanced</button>
+        </div>
       </div>
     </div>
   );
@@ -356,7 +379,9 @@ export function PurchaseView({ p }: { p: Record<string, string> }) {
   const x = d?.purchases.find((y) => y.id === p.id);
   const [recv, setRecv] = useState<string[] | null>(null); const [vbn, setVbn] = useState('');
   const [cancel, setCancel] = useState(false); const [reason, setReason] = useState('');
+  const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (x) setTitle((x.kind === 'po' ? 'PO ' : 'Purchase ') + x.no); }, [x?.no]); // eslint-disable-line
+  useEffect(() => { if (p.done && x) setTimeout(() => doneRef.current?.focus(), 80); }, [!!x]); // eslint-disable-line
   if (!d) return <div className="page muted">Loading…</div>;
   if (!x) return <div className="page"><div className="empty">Purchase not found.</div></div>;
   const v = d.vendors.find((y) => y.id === x.vendorId);
@@ -382,7 +407,7 @@ export function PurchaseView({ p }: { p: Record<string, string> }) {
   const setPayState = async (i: number, patch: Partial<PayLine>) => { await put('purchases', { ...x, pays: x.pays.map((y, j) => (j === i ? { ...y, ...patch } : y)) }); await log(user, patch.bounced ? 'Cheque bounced' : 'Cheque cleared', x.no, x.id, 'purchase'); };
   const print = () => printDoc({
     title: x.kind === 'po' && x.status !== 'received' ? 'Purchase Order' : 'Purchase Bill', no: x.no, date: x.date, settings, party: v?.name, partyLines: [v?.phone || '', x.vendorBillNo ? 'Vendor bill: ' + x.vendorBillNo : ''].filter(Boolean),
-    cols: ['Item', 'Unit', 'Qty', 'Rate', 'Amount'], rows: x.lines.map((l) => [l.name, l.unit, l.qty, fmt(l.rate), fmt(l.qty * l.rate)]),
+    cols: ['#', 'Code', 'Item', 'Unit', 'Qty', 'Rate', 'Amount'], rows: x.lines.map((l, i) => [i + 1, d.items.find((it) => it.id === l.itemId)?.code || '', l.name, l.unit, l.qty, fmt(l.rate), fmt(l.qty * l.rate)]),
     totals: [['Goods', fmt(pGoods(x))], ...(x.freight ? [['Freight' + (x.freightTo === 'driver' ? ' (paid to driver)' : ''), fmt(x.freight)] as [string, string]] : []), ['Vendor total', fmt(pOrderTotal(x))]],
     notes: [x.remarks].filter(Boolean),
   });
@@ -394,15 +419,26 @@ export function PurchaseView({ p }: { p: Record<string, string> }) {
         <button className="btn" onClick={print}>Print</button>
       </Head>
       {x.status === 'cancelled' && <div className="note bad">Cancelled: {x.cancelReason}</div>}
-      <div className="row">
-        {['waiting', 'ordered', 'partial', 'received'].map((s, i) => { const order = ['waiting', 'ordered', 'partial', 'received'].indexOf(x.status); return <span key={s} className={'badge ' + (i <= order ? 'blue' : '')}>{i + 1}. {{ waiting: 'Approval', ordered: 'Sent to vendor', partial: 'Partly received', received: 'Goods received' }[s]}</span>; })}
-        <span className={'badge ' + (status === 'Paid' ? 'good' : '')}>5. Paid in full</span>
+      {p.done && <div className="row"><div ref={doneRef} tabIndex={0} className={'note grow ' + (due > 0.5 && (x.status === 'received' || x.status === 'partial') ? 'warn' : 'good')} style={{ outline: 'none', margin: 0 }}>Saved {x.no}{x.status === 'waiting' ? ' · waiting for approval' : x.kind === 'po' && x.status === 'ordered' ? ' · order sent' : due > 0.5 ? ' · balance ' + pkr(due) + ' on the vendor’s account' : ' · Paid'} · Tab → Print</div>
+        <button className="btn pri" onClick={print}>Print</button><button className="btn good" tabIndex={-1} onClick={() => open({ s: 'NewPurchase', p: { n: String(Date.now()) } })}>+ New</button></div>}
+      <div className="card so-stages">
+        <div className="stage-tabs">
+          {([
+            ['Order', true, () => {}],
+            ['Approval', x.status !== 'waiting', () => { if (x.status === 'waiting' && can(user, 'approvePO')) void approve(); }],
+            ['Receive', x.status === 'received', () => { if ((x.status === 'ordered' || x.status === 'partial') && can(user, 'purchase')) { setRecv(x.lines.map((l) => String(l.qty - l.recv))); setVbn(x.vendorBillNo); } }],
+            ['Bill', !!x.vendorBillNo || x.kind === 'bill', () => { if (x.status === 'ordered' || x.status === 'partial') { setRecv(x.lines.map((l) => String(l.qty - l.recv))); setVbn(x.vendorBillNo); } }],
+            ['Pay', status === 'Paid', () => { if (can(user, 'payVendor') && x.status !== 'waiting' && x.status !== 'cancelled') open({ s: 'PayVendor', p: { vendor: x.vendorId } }); }],
+            ['Return', rets.length > 0, () => { if ((x.status === 'received' || x.status === 'partial') && can(user, 'purchase')) open({ s: 'NewPurchaseReturn', p: { purchase: x.id } }); }],
+          ] as [string, boolean, () => void][]).map(([t, ok, go]) => <button key={t} tabIndex={-1} className="stage-tab" onClick={go} title={t}><span className={'dot ' + (ok ? 'ok' : 'todo')} />{t}</button>)}
+        </div>
+        <div className="stage-body small">{x.status === 'waiting' ? 'Waiting for approval.' : x.status === 'ordered' ? 'Ordered. Click Receive when goods arrive (stock comes in then).' : x.status === 'partial' ? 'Partly received. Receive the rest when it comes.' : x.status === 'cancelled' ? 'Cancelled.' : 'Goods received. ' + (status === 'Paid' ? 'Fully paid.' : 'Click Pay to pay the vendor.')}</div>
       </div>
       <div className="cols">
         <div className="main-col">
-          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Item</th><th>Unit</th><th className="r">Ordered</th><th className="r">Received</th><th className="r">Remaining</th><th className="r">Rate</th><th className="r">Amount</th>{can(user, 'seeCost') && <th className="r">Landed / smallest</th>}</tr></thead><tbody>
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>#</th><th>Code</th><th>Item</th><th>Unit</th><th className="r">Ordered</th><th className="r">Received</th><th className="r">Remaining</th><th className="r">Rate</th><th className="r">Amount</th>{can(user, 'seeCost') && <th className="r">Landed / smallest</th>}</tr></thead><tbody>
             {x.lines.map((l, i) => (
-              <tr key={i}><td><button className="link" onClick={() => open({ s: 'ItemProfile', p: { id: l.itemId } })}>{l.name}</button></td><td>{l.unit}</td><td className="r">{l.qty}</td><td className="r">{l.recv}</td>
+              <tr key={i}><td className="muted">{i + 1}</td><td className="mono small"><button className="link" onClick={() => open({ s: 'ItemProfile', p: { id: l.itemId } })}>{d.items.find((it) => it.id === l.itemId)?.code}</button></td><td><button className="link" onClick={() => open({ s: 'ItemProfile', p: { id: l.itemId } })}>{l.name}</button></td><td>{l.unit}</td><td className="r">{l.qty}</td><td className="r">{l.recv}</td>
                 <td className="r" style={{ color: l.qty - l.recv > 0 ? 'var(--warn)' : undefined }}>{l.qty - l.recv}</td><td className="r">{fmt(l.rate)}</td><td className="r">{fmt(l.qty * l.rate)}</td>
                 {can(user, 'seeCost') && <td className="r">{fmt(Math.round(landed[i] * 100) / 100)}</td>}</tr>
             ))}
@@ -410,7 +446,7 @@ export function PurchaseView({ p }: { p: Record<string, string> }) {
           {recv && (
             <div className="card"><h2>Receive goods</h2>
               <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Item</th><th className="r">Remaining</th><th className="r">Received now</th></tr></thead><tbody>
-                {x.lines.map((l, i) => <tr key={i}><td>{l.name} <span className="muted small">{l.unit}</span></td><td className="r">{l.qty - l.recv}</td><td className="r"><input className="inp r" style={{ width: 90 }} value={recv[i]} aria-label={'Received ' + l.name} onChange={(e) => setRecv(recv.map((r, j) => (j === i ? e.target.value : r)))} /></td></tr>)}
+                {x.lines.map((l, i) => <tr key={i}><td><ItemLink id={l.itemId}>{l.name}</ItemLink> <span className="muted small">{l.unit}</span></td><td className="r">{l.qty - l.recv}</td><td className="r"><input className="inp r" style={{ width: 90 }} value={recv[i]} aria-label={'Received ' + l.name} onChange={(e) => setRecv(recv.map((r, j) => (j === i ? e.target.value : r)))} /></td></tr>)}
               </tbody></table></div>
               <Field label="Vendor's bill no."><input className="inp" value={vbn} onChange={(e) => setVbn(e.target.value)} /></Field>
               <div className="row"><span className="grow small muted">Stock goes into {d.locations.find((l) => l.id === x.locId)?.name}. Cost updates by {settings.costMethod === 'last' ? 'last' : 'average'} cost.</span><button className="btn" onClick={() => setRecv(null)}>Cancel</button><button className="btn good" onClick={doReceive}>Save received</button></div>

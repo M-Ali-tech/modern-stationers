@@ -99,7 +99,7 @@ export default function QuickSale(_: { p: Record<string, string> }) {
   const add = (id: string, n = pq.n, toQty = false) => {
     const it = d.items.find((x) => x.id === id); if (!it) return; const u = it.units[0];
     const at = lines.findIndex((l) => l.itemId === id && l.unit === u.name);
-    const ls = at >= 0 ? lines.map((l, j) => (j === at ? { ...l, qty: l.qty + n } : l)) : [...lines, { itemId: id, name: it.name, unit: u.name, factor: u.factor, qty: n, rate: u.retail, disc: 0, discType: 'Rs' as const, locId: locOf(it) }];
+    const ls = at >= 0 ? lines.map((l, j) => (j === at ? { ...l, qty: l.qty + n } : l)) : [...lines, { itemId: id, code: it.code, name: it.name, unit: u.name, factor: u.factor, qty: n, rate: u.retail, disc: 0, discType: 'Rs' as const, locId: locOf(it) }];
     const idx = at >= 0 ? at : ls.length - 1;
     setLines(ls); setSel(idx); setQ(''); setFlash({ t: it.name + (at >= 0 ? ' · qty ' + ls[at].qty : ' added') });
     setTimeout(() => { if (toQty) { qtyRefs.current[idx]?.focus(); qtyRefs.current[idx]?.select(); } else scanRef.current?.focus(); }, 30);

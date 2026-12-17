@@ -61,9 +61,9 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 
 // ---------- Search picker (arrow keys, Enter/Tab to pick) ----------
 export interface PickItem { key: string; label: string; sub?: string; right?: string }
-export function Picker({ value, onChange, results, onPick, placeholder, inputRef, big, onTabEmpty, onEnterEmpty, autoFocus, ariaLabel }: {
+export function Picker({ value, onChange, results, onPick, placeholder, inputRef, big, onTabEmpty, onEnterEmpty, onUpEmpty, autoFocus, ariaLabel }: {
   value: string; onChange: (v: string) => void; results: PickItem[]; onPick: (key: string, viaTab: boolean) => void; placeholder?: string;
-  inputRef?: RefObject<HTMLInputElement | null>; big?: boolean; onTabEmpty?: () => boolean; onEnterEmpty?: () => void; autoFocus?: boolean; ariaLabel?: string;
+  inputRef?: RefObject<HTMLInputElement | null>; big?: boolean; onTabEmpty?: () => boolean; onEnterEmpty?: () => void; onUpEmpty?: () => void; autoFocus?: boolean; ariaLabel?: string;
 }) {
   const [hi, setHi] = useState(0);
   const [open, setOpen] = useState(false);
@@ -72,7 +72,8 @@ export function Picker({ value, onChange, results, onPick, placeholder, inputRef
   const show = open && value.trim() !== '' && results.length > 0;
   const i = Math.min(hi, Math.max(0, results.length - 1));
   const key = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setHi((i + 1) % Math.max(1, results.length)); }
+    if (e.key === 'ArrowUp' && !value.trim() && onUpEmpty) { e.preventDefault(); onUpEmpty(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setHi((i + 1) % Math.max(1, results.length)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((i - 1 + results.length) % Math.max(1, results.length)); }
     else if (e.key === 'Enter') {
       e.preventDefault();
@@ -118,3 +119,15 @@ export const ICONS = {
   list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
   doc: 'M7 3h8l4 4v14H7zM15 3v4h4',
 };
+
+// ---------- Links: any item or document number opens its own screen ----------
+export function ItemLink({ id, children }: { id: string; children: ReactNode }) {
+  const { open } = useApp();
+  return <button type="button" className="link" onClick={(e) => { e.stopPropagation(); open({ s: 'ItemProfile', p: { id } }); }}>{children}</button>;
+}
+export type DocKind = 'item' | 'sale' | 'purchase' | 'receipt' | 'vpay' | 'customer' | 'vendor' | 'sreturn' | 'preturn' | 'transfer' | 'count' | 'wo';
+const DOC_SCREEN: Record<DocKind, ScreenName> = { item: 'ItemProfile', sale: 'SaleView', purchase: 'PurchaseView', receipt: 'ReceiptView', vpay: 'VPaymentView', customer: 'CustomerProfile', vendor: 'VendorProfile', sreturn: 'SalesReturns', preturn: 'PurchaseReturns', transfer: 'Transfers', count: 'StockCount', wo: 'WorkOrders' };
+export function DocLink({ kind, id, children }: { kind: DocKind; id: string; children: ReactNode }) {
+  const { open } = useApp();
+  return <button type="button" className="link" onClick={(e) => { e.stopPropagation(); open({ s: DOC_SCREEN[kind], p: { id } }); }}>{children}</button>;
+}

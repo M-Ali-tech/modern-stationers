@@ -17,6 +17,12 @@ export async function ensureBasics() {
     const locs: Location[] = [{ id: uid(), updatedAt: 0, name: 'Main Shop', isDefault: true }, { id: uid(), updatedAt: 0, name: 'Godown 1' }];
     await putMany('locations', locs);
   }
+  // Demo logins for practice (one per role). Each shows on the sign-in screen until its password is changed.
+  const demo: [string, string, User['roles']][] = [['manager', 'Manager', ['Manager']], ['salesman', 'Salesman', ['Salesman']], ['cashier', 'Cashier', ['Cashier']], ['counter', 'Counter', ['Counter']], ['store', 'Storekeeper', ['Storekeeper']], ['purchaser', 'Purchaser', ['Purchaser']], ['delivery', 'Delivery', ['Delivery']]];
+  for (const [un, name, roles] of demo) {
+    if (await db.users.get('demo-' + un) || await db.users.where('username').equals(un).first()) continue;
+    await put('users', { id: 'demo-' + un, updatedAt: 0, username: un, name, roles, pass: hashPass(un, un + '123'), active: true } as User);
+  }
   // Retail counter: its own stock place and its own galla (fixed ids so every device makes the same ones)
   if (!(await db.locations.get('loc-counter'))) await put('locations', { id: 'loc-counter', updatedAt: 0, name: 'Retail Counter' } as Location);
   if (!(await db.accounts.get('acc-counter'))) await put('accounts', { id: 'acc-counter', updatedAt: 0, name: 'Counter Galla', kind: 'cash', active: true } as Account);

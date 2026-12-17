@@ -26,13 +26,17 @@ export interface Customer extends Base {
   type: CustType; pricing: Pricing; limit: number; opening: number; terms: string; notes: string; active: boolean;
 }
 export interface PayLine { accId: string; amount: number; ref: string; chequeDate: string; cleared: boolean; bounced?: boolean }
-export interface SaleLine { itemId: string; name: string; unit: string; factor: number; qty: number; rate: number; disc: number; discType: 'Rs' | '%'; locId?: string }
-export type SaleStatus = 'draft' | 'done' | 'cancelled' | 'quote';
+export interface SaleLine { itemId: string; code?: string; name: string; unit: string; factor: number; qty: number; rate: number; disc: number; discType: 'Rs' | '%'; locId?: string }
+export type SaleStatus = 'draft' | 'done' | 'cancelled' | 'quote' | 'order';
+export interface StageMark { at: number; by: string; name?: string }
 export interface Sale extends Base {
   no: string; date: number; customerId: string | null; walkinName: string; walkinPhone: string;
   lines: SaleLine[]; billDisc: number; billDiscType: 'Rs' | '%'; gross: number; total: number;
   pays: PayLine[]; remarks: string; status: SaleStatus; locId: string; by: string; kind: 'sale' | 'pos';
   needsApproval?: boolean; cancelReason?: string; quoteOf?: string; convertedTo?: string; validTill?: string;
+  /** Advanced sales order stages. Stock leaves at Pick. */
+  stage?: { order?: StageMark; pick?: StageMark; note?: StageMark; delivered?: StageMark };
+  orderNo?: string; rep?: string;
 }
 export interface Alloc { saleId: string; amount: number }
 export interface Receipt extends Base { no: string; date: number; customerId: string; pays: PayLine[]; alloc: Alloc[]; note: string; by: string }

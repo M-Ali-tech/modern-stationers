@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, alive, put, uid, type Customer } from '../db';
 import { pkr, num, customerBalance, customerLedger, billStatus, billPaid, dateText, can, nextNo, loadAll } from '../logic';
-import { useApp, Head, Badge, Field, Stat } from '../ui';
+import { useApp, Head, Badge, Field, Stat, DocLink } from '../ui';
 
 const TYPES: Customer['type'][] = ['cash', 'credit', 'advance', 'monthly'];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -129,7 +129,7 @@ export function CustomerProfile({ p }: { p: Record<string, string> }) {
           {rec.map((r) => (
             <tr key={r.id} className="click" onClick={() => open({ s: 'ReceiptView', p: { id: r.id } })}><td><button className="link">{r.no}</button></td><td>{dateText(r.date)}</td>
               <td>{r.pays.map((x) => accName(x.accId) + (x.cleared ? '' : ' (cheque pending)')).join(', ')}</td><td className="r">{pkr(r.pays.reduce((a, x) => a + x.amount, 0))}</td>
-              <td>{r.alloc.map((a) => d.sales.find((s) => s.id === a.saleId)?.no).filter(Boolean).join(', ') || 'On account'}</td></tr>
+              <td>{r.alloc.length ? r.alloc.map((a, k) => <span key={k}>{k ? ', ' : ''}<DocLink kind="sale" id={a.saleId}>{d.sales.find((s) => s.id === a.saleId)?.no}</DocLink></span>) : 'On account'}</td></tr>
           ))}
         </tbody></table></div>))}
     </div>
